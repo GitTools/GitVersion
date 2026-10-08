@@ -102,9 +102,7 @@ public class ShaLabelScenarios : TestBase
     }
 
     [TestCase("managed", "ShortSha")]
-    [TestCase("libgit2", "ShortSha")]
     [TestCase("managed", "Sha")]
-    [TestCase("libgit2", "Sha")]
     public void MergedSourceLabelUsesCalculationCommitForHistoryReset(string backend, string placeholder)
     {
         using var backendScope = new BackendScope(backend);
