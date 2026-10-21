@@ -5,7 +5,6 @@
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
     <ItemGroup>
-        <PackageReference Include="LibGit2Sharp" />
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
         <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
         <PackageReference Include="Microsoft.Extensions.Options" />
@@ -23,5 +22,6 @@
     </ItemGroup>
     <ItemGroup>
       <ProjectReference Include="..\GitVersion.Core\GitVersion.Core.csproj" />
+      <ProjectReference Include="..\GitVersion.Git.Managed\GitVersion.Git.Managed.csproj" />
     </ItemGroup>
 </Project>
