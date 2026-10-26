@@ -5,9 +5,8 @@ namespace GitVersion.VersionCalculation.Mainline.NonTrunk;
 internal abstract class MergeCommitOnNonTrunkBase : IIncrementer
 {
     public virtual bool MatchPrecondition(MainlineIteration iteration, MainlineCommit commit, MainlineContext context)
-        => commit.HasChildIteration
-           && !commit.GetEffectiveConfiguration(context.Configuration).IsMainBranch
-           && context.SemanticVersion is null;
+        => context.SemanticVersion is null && context.HasChildHistory(commit)
+           && !commit.GetEffectiveConfiguration(context.Configuration).IsMainBranch;
 
     public virtual IEnumerable<IBaseVersionIncrement> GetIncrements(
         MainlineIteration iteration, MainlineCommit commit, MainlineContext context)
@@ -21,14 +20,8 @@ internal abstract class MergeCommitOnNonTrunkBase : IIncrementer
 
         IEnumerable<IBaseVersionIncrement> GetIncrementsInternal()
         {
-            var baseVersion = MainlineVersionStrategy.DetermineBaseVersionRecursive(
-                   iteration: commit.ChildIteration,
-                   targetLabel: context.TargetLabel,
-                   incrementStrategyFinder: context.IncrementStrategyFinder,
-                   configuration: context.Configuration,
-                   environment: context.Environment,
-                   currentCommit: context.CurrentCommit
-               );
+            var baseVersion = MainlineVersionCalculator.DetermineBaseVersionRecursive(
+                commit.ChildIteration, context.CreateChildContext());
 
             context.Label ??= baseVersion.Operator?.Label;
             context.Increment = ConsolidateIncrement(commit, context, baseVersion);
@@ -40,29 +33,22 @@ internal abstract class MergeCommitOnNonTrunkBase : IIncrementer
 
     private static VersionField ConsolidateIncrement(MainlineCommit commit, MainlineContext context, BaseVersion baseVersion)
     {
+        var effectiveConfiguration = commit.GetEffectiveConfiguration(context.Configuration);
         var increment = VersionField.None;
 
-        var effectiveConfiguration1 = commit.GetEffectiveConfiguration(context.Configuration);
-        if (!effectiveConfiguration1.PreventIncrementOfMergedBranch)
+        if (!effectiveConfiguration.PreventIncrementOfMergedBranch)
         {
             increment = increment.Consolidate(context.Increment);
         }
 
-        var effectiveConfiguration2 = commit.ChildIteration!.GetEffectiveConfiguration(context.Configuration);
-        if (!effectiveConfiguration2.PreventIncrementWhenBranchMerged)
+        if (!effectiveConfiguration.PreventIncrementWhenBranchMerged)
         {
             increment = increment.Consolidate(baseVersion.Operator?.Increment);
         }
 
-        if (effectiveConfiguration1.PreventIncrementOfMergedBranch
-            && effectiveConfiguration2.PreventIncrementWhenBranchMerged)
+        if (effectiveConfiguration.CommitMessageIncrementing != CommitMessageIncrementMode.Disabled)
         {
-            increment = increment.Consolidate(context.Increment);
-        }
-
-        if (effectiveConfiguration1.CommitMessageIncrementing != CommitMessageIncrementMode.Disabled)
-        {
-            increment = increment.Consolidate(commit.Increment);
+            increment = increment.Consolidate(context.CommitIncrement);
         }
 
         return increment;
