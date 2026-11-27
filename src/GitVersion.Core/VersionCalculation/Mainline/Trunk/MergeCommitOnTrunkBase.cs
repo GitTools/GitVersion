@@ -23,29 +23,12 @@ internal abstract class MergeCommitOnTrunkBase(
         IEnumerable<IBaseVersionIncrement> GetIncrementsInternal()
         {
             var baseVersion = calculator.CalculateBaseVersion(
-                commit.ChildIteration, context.TargetLabel, context.MainlineVersions,
+                commit.ChildIteration, context.TargetLabel,
                 includeSharedHistory: context.IncludeSharedHistory);
 
             context.Label ??= baseVersion.Operator?.Label;
 
-            var increment = VersionField.None;
-
-            if (!context.EffectiveConfiguration.PreventIncrementOfMergedBranch)
-            {
-                increment = increment.Consolidate(context.Increment);
-            }
-
-            if (!context.ChildConfiguration.NotNull().PreventIncrementWhenBranchMerged)
-            {
-                increment = increment.Consolidate(baseVersion.Operator?.Increment);
-            }
-
-            if (context.EffectiveConfiguration.CommitMessageIncrementing
-                != CommitMessageIncrementMode.Disabled)
-            {
-                increment = increment.Consolidate(context.CommitIncrement);
-            }
-            context.Increment = increment;
+            context.Increment = ConsolidateIncrement(context, baseVersion);
 
             if (baseVersion.BaseVersionSource is not null)
             {
@@ -86,5 +69,35 @@ internal abstract class MergeCommitOnTrunkBase(
 
             context.BaseVersionSource = commit.Value;
         }
+    }
+
+    private static VersionField ConsolidateIncrement(MainlineContext context, BaseVersion baseVersion)
+    {
+        var increment = VersionField.None;
+
+        var effectiveConfiguration1 = context.EffectiveConfiguration;
+        if (!effectiveConfiguration1.PreventIncrementOfMergedBranch)
+        {
+            increment = increment.Consolidate(context.Increment);
+        }
+
+        var effectiveConfiguration2 = context.ChildConfiguration.NotNull();
+        if (!effectiveConfiguration2.PreventIncrementWhenBranchMerged)
+        {
+            increment = increment.Consolidate(baseVersion.Operator?.Increment);
+        }
+
+        if (effectiveConfiguration1.PreventIncrementOfMergedBranch
+            && effectiveConfiguration2.PreventIncrementWhenBranchMerged)
+        {
+            increment = increment.Consolidate(context.Increment);
+        }
+
+        if (effectiveConfiguration1.CommitMessageIncrementing != CommitMessageIncrementMode.Disabled)
+        {
+            increment = increment.Consolidate(context.CommitIncrement);
+        }
+
+        return increment;
     }
 }

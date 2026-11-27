@@ -23,7 +23,7 @@ internal abstract class MergeCommitOnNonTrunkBase(
         IEnumerable<IBaseVersionIncrement> GetIncrementsInternal()
         {
             var baseVersion = calculator.CalculateBaseVersion(
-                commit.ChildIteration, context.TargetLabel, context.MainlineVersions,
+                commit.ChildIteration, context.TargetLabel,
                 includeSharedHistory: context.IncludeSharedHistory);
 
             context.Label ??= baseVersion.Operator?.Label;
@@ -34,23 +34,29 @@ internal abstract class MergeCommitOnNonTrunkBase(
         }
     }
 
-    private static VersionField ConsolidateIncrement(
-        MainlineContext context, BaseVersion baseVersion)
+    private static VersionField ConsolidateIncrement(MainlineContext context, BaseVersion baseVersion)
     {
-        var effectiveConfiguration = context.EffectiveConfiguration;
         var increment = VersionField.None;
 
-        if (!effectiveConfiguration.PreventIncrementOfMergedBranch)
+        var effectiveConfiguration1 = context.EffectiveConfiguration;
+        if (!effectiveConfiguration1.PreventIncrementOfMergedBranch)
         {
             increment = increment.Consolidate(context.Increment);
         }
 
-        if (!effectiveConfiguration.PreventIncrementWhenBranchMerged)
+        var effectiveConfiguration2 = context.ChildConfiguration.NotNull();
+        if (!effectiveConfiguration2.PreventIncrementWhenBranchMerged)
         {
             increment = increment.Consolidate(baseVersion.Operator?.Increment);
         }
 
-        if (effectiveConfiguration.CommitMessageIncrementing != CommitMessageIncrementMode.Disabled)
+        if (effectiveConfiguration1.PreventIncrementOfMergedBranch
+            && effectiveConfiguration2.PreventIncrementWhenBranchMerged)
+        {
+            increment = increment.Consolidate(context.Increment);
+        }
+
+        if (effectiveConfiguration1.CommitMessageIncrementing != CommitMessageIncrementMode.Disabled)
         {
             increment = increment.Consolidate(context.CommitIncrement);
         }
