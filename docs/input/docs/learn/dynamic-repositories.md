@@ -71,8 +71,9 @@ GitVersion keeps commit history, tags available through the fetched branches, an
 remote branch references for version calculation. If the effective configuration
 has `ignore.paths` entries, it uses `blob:none` to keep trees for changed-path
 detection without downloading file contents. Otherwise it uses `tree:0` to omit
-trees as well. Configuration comes from the calling directory or the explicit
-`--config` file.
+trees as well. Use `--config` to select an explicit file. Otherwise, GitVersion
+looks in the target directory (`--target-path`, or the current directory by
+default), then at the root of its Git repository.
 
 Servers that do not advertise filtering can still download all objects without
 checking out files. Pass `--no-partial-clone` to use the original full clone and
@@ -82,6 +83,9 @@ refs, use the original preparation path.
 
 Each mode has a separate cache. The partial caches use the `-treeless` suffix for
 `tree:0` and `-lightweight` for `blob:none`. The `--no-fetch` option skips updates
-to an existing cache. A fresh clone still downloads history.
+to an existing cache. A fresh clone still downloads history. An environment
+branch override such as `GIT_BRANCH` supplies the branch context for the
+selected commit. Fetching updates remote refs without moving that checkout or
+cached `HEAD`.
 
 [tc-checkout]: https://confluence.jetbrains.com/display/TCD7/VCS+Checkout+Mode
