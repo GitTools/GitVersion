@@ -224,7 +224,11 @@ public class LightweightDynamicRepositoryTests : TestBase
         var blob = Git(source.RepositoryPath, "rev-parse", "HEAD:payload.txt");
         var longPath = string.Join("/", Enumerable.Repeat(new string('a', 60), 6)) + "/file.txt";
         Git(source.RepositoryPath, "update-index", "--add", "--cacheinfo", $"100644,{blob},{longPath}");
-        Git(source.RepositoryPath, "-c", "commit.gpgsign=false", "commit", "-m", "long path without worktree checkout");
+        // Reopen the index after Git staged the long path without creating it in the worktree.
+        using (var repository = new Repository(source.RepositoryPath))
+        {
+            repository.Commit("long path without worktree checkout", Generate.SignatureNow(), Generate.SignatureNow(), new());
+        }
         Git(source.RepositoryPath, "tag", "1.1.0");
         Git(source.RepositoryPath, "config", "uploadpack.allowFilter", "true");
         using var caller = new EmptyRepositoryFixture();
