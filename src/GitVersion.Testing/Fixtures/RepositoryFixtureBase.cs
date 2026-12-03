@@ -1,6 +1,6 @@
 using GitVersion.Helpers;
 using GitVersion.Testing.Extensions;
-using GitVersion.Testing.Git;
+using LibGit2Sharp;
 using Shouldly;
 
 namespace GitVersion.Testing;
@@ -75,7 +75,11 @@ public abstract class RepositoryFixtureBase : IDisposable
         SequenceDiagram.Destroy(branch, sourceBranch);
     }
 
-    public static void Init(string path, string branchName = "main") => Repository.Init(path, initialBranch: branchName);
+    public static void Init(string path, string branchName = "main")
+    {
+        using var repository = new Repository(Repository.Init(path));
+        repository.Refs.Add("HEAD", $"refs/heads/{branchName}", allowOverwrite: true);
+    }
 
     public string MakeATaggedCommit(string tag)
     {

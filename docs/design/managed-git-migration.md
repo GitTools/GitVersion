@@ -3,11 +3,11 @@
 ## Implementation status after #5040
 
 The established CLI and experimental CLI now use the managed backend exclusively.
-Both LibGit2Sharp adapter projects and all package dependencies are removed.
-Repository scenario fixtures use Git CLI writes and reads; calculation assertions
-open the managed reader. The previous ordered revision-walk oracle is retained as
-recorded expectations captured from LibGit2Sharp 0.32.0. Other migration scenarios
-use explicit expectations or Git CLI oracles, without shipping a native test dependency.
+Both LibGit2Sharp runtime adapter projects and the shipped dependency are removed.
+Integration tests use LibGit2Sharp to arrange repositories and open the managed backend
+for version calculation. Managed repository contract tests also use Git CLI output
+as an independent oracle. The ordered revision-walk tests retain recorded expectations
+captured from LibGit2Sharp 0.32.0.
 Ordinary package verification rejects native Git payloads before single-file bundling
 and checks Tool/RID/MSBuild nupkgs for native entries or LibGit2Sharp dependencies.
 

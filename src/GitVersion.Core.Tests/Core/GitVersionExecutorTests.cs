@@ -5,8 +5,8 @@ using GitVersion.Extensions;
 using GitVersion.Git;
 using GitVersion.Helpers;
 using GitVersion.Testing.Extensions;
-using GitVersion.Testing.Git;
 using GitVersion.VersionCalculation.Caching;
+using LibGit2Sharp;
 using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 
 namespace GitVersion.Tests;
@@ -148,8 +148,8 @@ public class GitVersionExecutorTests : TestBase
         try
         {
             // create a branch and a new worktree for it
-            var repo = new Repository(fixture.RepositoryPath);
-            repo.Worktrees.AddNewBranch("worktree", worktreePath);
+            using var repo = new Repository(fixture.RepositoryPath);
+            repo.Worktrees.Add("worktree", worktreePath, false);
 
             const string targetUrl = "https://github.com/GitTools/GitVersion.git";
 
@@ -389,8 +389,8 @@ public class GitVersionExecutorTests : TestBase
         try
         {
             // create a branch and a new worktree for it
-            var repo = new Repository(fixture.RepositoryPath);
-            repo.Worktrees.AddNewBranch("worktree", worktreePath);
+            using var repo = new Repository(fixture.RepositoryPath);
+            repo.Worktrees.Add("worktree", worktreePath, false);
 
             const string targetUrl = "https://github.com/GitTools/GitVersion.git";
 
@@ -445,8 +445,8 @@ public class GitVersionExecutorTests : TestBase
         try
         {
             // create a branch and a new worktree for it
-            var repo = new Repository(fixture.RepositoryPath);
-            repo.Worktrees.AddNewBranch("worktree", worktreePath);
+            using var repo = new Repository(fixture.RepositoryPath);
+            repo.Worktrees.Add("worktree", worktreePath, false);
 
             var gitVersionOptions = new GitVersionOptions { WorkingDirectory = worktreePath };
 
@@ -476,7 +476,7 @@ public class GitVersionExecutorTests : TestBase
 
         fixture.Repository.MakeATaggedCommit("v2.0.0");
 
-        fixture.Repository.Worktrees.Add(branchV1.CanonicalName, worktreePath);
+        fixture.Repository.Worktrees.Add(branchV1.CanonicalName, "1.0", worktreePath, false);
         using var worktreeFixture = new LocalRepositoryFixture(new(worktreePath));
 
         var gitVersionOptions = new GitVersionOptions { WorkingDirectory = worktreeFixture.RepositoryPath };

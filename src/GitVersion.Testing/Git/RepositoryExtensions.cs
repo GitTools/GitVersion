@@ -1,6 +1,6 @@
 using GitVersion.Git;
 
-using GitVersion.Testing.Git;
+using LibGit2Sharp;
 
 namespace GitVersion.Testing;
 
@@ -13,12 +13,7 @@ public static class RepositoryExtensions
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         new GitVersionManagedGitModule().RegisterTypes(services);
         var result = services.BuildServiceProvider().GetRequiredService<IGitRepository>();
-        result.DiscoverRepository(repository.Info.WorkingDirectory);
-        if (repository is Repository fixtureRepository)
-        {
-            fixtureRepository.Observe(result);
-        }
-
+        result.DiscoverRepository(repository.Info.WorkingDirectory ?? repository.Info.Path);
         return result;
     }
 }

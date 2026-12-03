@@ -1,6 +1,6 @@
 using GitVersion.Configuration;
 using GitVersion.Testing.Extensions;
-using GitVersion.Testing.Git;
+using LibGit2Sharp;
 
 namespace GitVersion.Tests.IntegrationTests;
 

@@ -2,7 +2,7 @@ using System.IO.Abstractions;
 using GitVersion.Git;
 using GitVersion.Helpers;
 using GitVersion.Testing.Extensions;
-using FixtureGit = GitVersion.Testing.Git;
+using FixtureGit = LibGit2Sharp;
 
 namespace GitVersion.Tests;
 
@@ -18,7 +18,7 @@ public class ManagedRepositoryContractTests : TestBase
         AssertReferences(fixture.Repository, repository);
         repository.References.Head.ShouldNotBeNull().TargetIdentifier.ShouldBe("refs/heads/main");
         repository.References.FromGlob("refs/heads/*").Select(r => r.Name.Canonical).Order()
-            .ShouldBe(Lines(fixture.Repository.Run("for-each-ref", "--format=%(refname)", "refs/heads")).Order());
+            .ShouldBe(Lines(RunGit(fixture.Repository, "for-each-ref", "--format=%(refname)", "refs/heads")).Order());
     }
 
     [Test]
@@ -29,7 +29,7 @@ public class ManagedRepositoryContractTests : TestBase
         AssertBranches(fixture.Repository, repository);
         repository.Branches["missing"].ShouldBeNull();
         repository.Branches["develop"].ShouldNotBeNull().Tip.ShouldNotBeNull().Sha
-            .ShouldBe(fixture.Repository.Run("rev-parse", "refs/heads/develop").Trim());
+            .ShouldBe(RunGit(fixture.Repository, "rev-parse", "refs/heads/develop").Trim());
         repository.Branches["refs/heads/develop"].ShouldNotBeNull().Name.Canonical.ShouldBe("refs/heads/develop");
         repository.Head.Name.Canonical.ShouldBe("refs/heads/main");
         repository.IsHeadDetached.ShouldBeFalse();
@@ -92,7 +92,7 @@ public class ManagedRepositoryContractTests : TestBase
             args.Add("^" + excluded);
         }
 
-        actual.Select(c => c.Sha).Order().ShouldBe(Lines(git.Run([.. args])).Order());
+        actual.Select(c => c.Sha).Order().ShouldBe(Lines(RunGit(git, [.. args])).Order());
         if (filter.SortBy.HasFlag(CommitSortStrategies.Topological))
         {
             AssertTopological(actual);
@@ -157,7 +157,7 @@ public class ManagedRepositoryContractTests : TestBase
         using var repository = local.Repository.ToGitRepository();
         repository.Remotes.Select(r => r.Name).ShouldBe(["origin"]);
         var remote = repository.Remotes["origin"].ShouldNotBeNull();
-        remote.Url.ShouldBe(local.Repository.Run("remote", "get-url", "origin").Trim());
+        remote.Url.ShouldBe(RunGit(local.Repository, "remote", "get-url", "origin").Trim());
         remote.FetchRefSpecs.Select(s => s.Specification).ShouldBe(["+refs/heads/*:refs/remotes/origin/*"]);
         remote.PushRefSpecs.ShouldBeEmpty();
         var fetch = remote.FetchRefSpecs.Single();
@@ -173,15 +173,15 @@ public class ManagedRepositoryContractTests : TestBase
     {
         using var fixture = CreateComplexFixture();
         using var repository = fixture.Repository.ToGitRepository();
-        Path.GetFullPath(repository.Path).TrimEnd(Path.DirectorySeparatorChar).ShouldBe(Path.GetFullPath(fixture.Repository.Run("rev-parse", "--absolute-git-dir").Trim()).TrimEnd(Path.DirectorySeparatorChar));
-        Path.GetFullPath(repository.WorkingDirectory).TrimEnd(Path.DirectorySeparatorChar).ShouldBe(Path.GetFullPath(fixture.Repository.Run("rev-parse", "--show-toplevel").Trim()).TrimEnd(Path.DirectorySeparatorChar));
+        Path.GetFullPath(repository.Path).TrimEnd(Path.DirectorySeparatorChar).ShouldBe(Path.GetFullPath(RunGit(fixture.Repository, "rev-parse", "--absolute-git-dir").Trim()).TrimEnd(Path.DirectorySeparatorChar));
+        Path.GetFullPath(repository.WorkingDirectory).TrimEnd(Path.DirectorySeparatorChar).ShouldBe(Path.GetFullPath(RunGit(fixture.Repository, "rev-parse", "--show-toplevel").Trim()).TrimEnd(Path.DirectorySeparatorChar));
     }
 
     [Test]
     public void BareRepositoryHasNoProjectRoot()
     {
         var path = FileSystemHelper.Path.GetRepositoryTempPath();
-        FixtureGit.Repository.Init(path, isBare: true);
+        RunGit(Path.GetTempPath(), "init", "--bare", "-b", "main", path);
         try
         {
             var info = new ManagedGitRepositoryInfo(new FileSystem(), Options.Create(new GitVersionOptions { WorkingDirectory = path }));
@@ -199,7 +199,7 @@ public class ManagedRepositoryContractTests : TestBase
         fixture.BranchTo("topic/one"); fixture.MakeACommit("one");
         fixture.Checkout("main"); fixture.BranchTo("topic/two"); fixture.MakeACommit("two");
         fixture.Checkout("main"); fixture.MakeACommit("main one");
-        fixture.Repository.Run("merge", "topic/one", "topic/two", "-m", "octopus");
+        RunGit(fixture.Repository, "merge", "topic/one", "topic/two", "-m", "octopus");
         using var repository = fixture.Repository.ToGitRepository();
         repository.Head.Tip.ShouldNotBeNull().Parents.Count.ShouldBe(3);
         AssertCommits(fixture.Repository, repository);
@@ -211,7 +211,7 @@ public class ManagedRepositoryContractTests : TestBase
     public void LooseReferencesOverridePackedReferences()
     {
         using var fixture = CreateComplexFixture();
-        fixture.Repository.Run("pack-refs", "--all");
+        RunGit(fixture.Repository, "pack-refs", "--all");
         fixture.MakeACommit("shadow packed main"); fixture.BranchTo("loose/branch"); fixture.ApplyTag("loose-tag");
         using var repository = fixture.Repository.ToGitRepository();
         AssertReferences(fixture.Repository, repository);
@@ -246,40 +246,51 @@ public class ManagedRepositoryContractTests : TestBase
     {
         using var fixture = CreateComplexFixture();
         var path = FileSystemHelper.Path.GetRepositoryTempPath();
-        fixture.Repository.Run("worktree", "add", path, "develop");
+        RunGit(fixture.Repository, "worktree", "add", path, "develop");
         try
         {
             using var git = new FixtureGit.Repository(path);
             using var repository = git.ToGitRepository();
             repository.Head.Name.Canonical.ShouldBe("refs/heads/develop");
-            repository.Head.Tip.ShouldNotBeNull().Sha.ShouldBe(git.Run("rev-parse", "HEAD").Trim());
+            repository.Head.Tip.ShouldNotBeNull().Sha.ShouldBe(RunGit(git, "rev-parse", "HEAD").Trim());
             repository.WorkingDirectory.TrimEnd(Path.DirectorySeparatorChar).ShouldBe(path.TrimEnd(Path.DirectorySeparatorChar));
             repository.UncommittedChangesCount().ShouldBe(0);
             AssertReferences(git, repository); AssertCommits(git, repository);
         }
-        finally { fixture.Repository.Run("worktree", "remove", "--force", path); }
+        finally { RunGit(fixture.Repository, "worktree", "remove", "--force", path); }
     }
 
     [Test]
     public void IndexVersionFourRetainsDirtyPathCounts()
     {
-        using var fixture = CreateDirtyFixture(); fixture.Repository.Run("update-index", "--index-version", "4");
+        using var fixture = CreateDirtyFixture(); RunGit(fixture.Repository, "update-index", "--index-version", "4");
         using var repository = fixture.Repository.ToGitRepository();
         repository.UncommittedChangesCount().ShouldBe(3);
     }
 
+    private static string RunGit(FixtureGit.IRepository repository, params string[] arguments)
+        => RunGit(repository.Info.WorkingDirectory, arguments);
+
+    private static string RunGit(string directory, params string[] arguments)
+    {
+        var git = new GitCliExecutor(NullLogger<GitCliExecutor>.Instance);
+        var result = git.Execute(directory, ["-c", "commit.gpgsign=false", .. arguments]);
+        result.IsSuccess.ShouldBeTrue(result.StandardError);
+        return result.StandardOutput;
+    }
+
     private static string[] Lines(string output) => output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     private static void AssertReferences(FixtureGit.Repository git, IGitRepository repository) => repository.References.Select(r => $"{r.Name.Canonical} {r.TargetIdentifier}").Order()
-        .ShouldBe(Lines(git.Run("for-each-ref", "--format=%(refname) %(objectname)")).Order());
+        .ShouldBe(Lines(RunGit(git, "for-each-ref", "--format=%(refname) %(objectname)")).Order());
     private static void AssertBranches(FixtureGit.Repository git, IGitRepository repository) => repository.Branches.Select(b => $"{b.Name.Canonical} {b.Tip?.Sha}").Order()
-        .ShouldBe(Lines(git.Run("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/remotes")).Order());
+        .ShouldBe(Lines(RunGit(git, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/remotes")).Order());
     private static void AssertTags(FixtureGit.Repository git, IGitRepository repository)
     {
-        repository.Tags.Select(t => t.Name.Canonical).Order().ShouldBe(Lines(git.Run("for-each-ref", "--format=%(refname)", "refs/tags")).Order());
+        repository.Tags.Select(t => t.Name.Canonical).Order().ShouldBe(Lines(RunGit(git, "for-each-ref", "--format=%(refname)", "refs/tags")).Order());
         foreach (var tag in repository.Tags)
         {
-            tag.TargetSha.ShouldBe(git.Run("rev-parse", tag.Name.Canonical + "^{}").Trim());
-            tag.Commit.Sha.ShouldBe(git.Run("rev-parse", tag.Name.Canonical + "^{commit}").Trim());
+            tag.TargetSha.ShouldBe(RunGit(git, "rev-parse", tag.Name.Canonical + "^{}").Trim());
+            tag.Commit.Sha.ShouldBe(RunGit(git, "rev-parse", tag.Name.Canonical + "^{commit}").Trim());
         }
     }
     private static void AssertCommits(FixtureGit.Repository git, IGitRepository repository)
@@ -287,15 +298,15 @@ public class ManagedRepositoryContractTests : TestBase
         foreach (var branch in repository.Branches)
         {
             var actual = branch.Commits.ToArray();
-            actual.Select(c => c.Sha).Order().ShouldBe(Lines(git.Run("rev-list", branch.Name.Canonical)).Order());
+            actual.Select(c => c.Sha).Order().ShouldBe(Lines(RunGit(git, "rev-list", branch.Name.Canonical)).Order());
             foreach (var commit in actual)
             {
-                commit.Message.TrimEnd().ShouldBe(git.Run("show", "-s", "--format=%B", commit.Sha).TrimEnd());
-                commit.Parents.Select(p => p.Sha).ShouldBe(git.Run("show", "-s", "--format=%P", commit.Sha).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+                commit.Message.TrimEnd().ShouldBe(RunGit(git, "show", "-s", "--format=%B", commit.Sha).TrimEnd());
+                commit.Parents.Select(p => p.Sha).ShouldBe(RunGit(git, "show", "-s", "--format=%P", commit.Sha).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries));
                 commit.IsMergeCommit.ShouldBe(commit.Parents.Count > 1);
             }
         }
-        repository.Commits.Select(c => c.Sha).Order().ShouldBe(Lines(git.Run("rev-list", "HEAD")).Order());
+        repository.Commits.Select(c => c.Sha).Order().ShouldBe(Lines(RunGit(git, "rev-list", "HEAD")).Order());
     }
     private static void AssertTopological(IReadOnlyList<ICommit> commits)
     {
@@ -316,7 +327,7 @@ public class ManagedRepositoryContractTests : TestBase
         {
             foreach (var second in commits.Values)
             {
-                var expected = Lines(git.Run("merge-base", "--all", first.Sha, second.Sha));
+                var expected = Lines(RunGit(git, "merge-base", "--all", first.Sha, second.Sha));
                 expected.ShouldContain(repository.FindMergeBase(first, second).ShouldNotBeNull().Sha);
             }
         }
@@ -328,7 +339,7 @@ public class ManagedRepositoryContractTests : TestBase
             var args = commit.Parents.FirstOrDefault() is { } parent
                 ? new[] { "diff", "--no-renames", "--name-only", parent.Sha, commit.Sha }
                 : new[] { "diff-tree", "--root", "--no-commit-id", "--no-renames", "--name-only", "-r", commit.Sha };
-            commit.DiffPaths.ShouldBe(Lines(git.Run(args)));
+            commit.DiffPaths.ShouldBe(Lines(RunGit(git, args)));
         }
     }
     private static EmptyRepositoryFixture CreateDirtyFixture()
@@ -336,7 +347,7 @@ public class ManagedRepositoryContractTests : TestBase
         var fixture = new EmptyRepositoryFixture();
         File.WriteAllText(Path.Combine(fixture.RepositoryPath, "tracked.txt"), "one");
         FixtureGit.Commands.Stage(fixture.Repository, "tracked.txt");
-        fixture.Repository.Commit("tracked", Generate.SignatureNow(), Generate.SignatureNow());
+        fixture.Repository.Commit("tracked", Generate.SignatureNow(), Generate.SignatureNow(), new());
         File.WriteAllText(Path.Combine(fixture.RepositoryPath, "tracked.txt"), "two");
         File.WriteAllText(Path.Combine(fixture.RepositoryPath, "untracked.txt"), "new");
         File.WriteAllText(Path.Combine(fixture.RepositoryPath, "staged.txt"), "new"); FixtureGit.Commands.Stage(fixture.Repository, "staged.txt");

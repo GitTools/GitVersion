@@ -1,7 +1,7 @@
 using System.IO.Abstractions;
 using GitVersion.Helpers;
 using GitVersion.Testing.Extensions;
-using GitVersion.Testing.Git;
+using LibGit2Sharp;
 
 namespace GitVersion.Tests.IntegrationTests;
 
@@ -25,7 +25,7 @@ public class WorktreeScenarios : TestBase
         fixture.Repository.MakeATaggedCommit("v2.0.0");
         fixture.AssertFullSemver("2.0.0");
 
-        fixture.Repository.Worktrees.Add(branchV1.CanonicalName, worktreePath);
+        fixture.Repository.Worktrees.Add(branchV1.CanonicalName, "1.0", worktreePath, false);
         using var worktreeFixture = new LocalRepositoryFixture(new(worktreePath));
         worktreeFixture.AssertFullSemver("1.0.0");
     }

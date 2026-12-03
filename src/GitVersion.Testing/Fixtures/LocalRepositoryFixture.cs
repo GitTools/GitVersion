@@ -1,4 +1,4 @@
-using GitVersion.Testing.Git;
+using LibGit2Sharp;
 
 namespace GitVersion.Testing;
 

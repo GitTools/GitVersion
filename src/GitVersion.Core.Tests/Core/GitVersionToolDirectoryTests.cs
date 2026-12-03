@@ -1,6 +1,6 @@
 using System.IO.Abstractions;
 using GitVersion.Helpers;
-using GitVersion.Testing.Git;
+using LibGit2Sharp;
 
 namespace GitVersion.Tests;
 
