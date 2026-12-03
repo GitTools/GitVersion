@@ -6,17 +6,11 @@ namespace GitVersion.Testing;
 /// </summary>
 public static class VirtualTime
 {
-    private static DateTimeOffset _simulatedTime = DateTimeOffset.Now.AddHours(-1);
+    private static readonly DateTimeOffset StartTime = DateTimeOffset.Now.AddHours(-1);
+    private static long _elapsedMinutes;
 
     /// <summary>
     /// Increments by 1 minute each time it is called
     /// </summary>
-    public static DateTimeOffset Now
-    {
-        get
-        {
-            _simulatedTime = _simulatedTime.AddMinutes(1);
-            return _simulatedTime;
-        }
-    }
+    public static DateTimeOffset Now => StartTime.AddMinutes(Interlocked.Increment(ref _elapsedMinutes));
 }
