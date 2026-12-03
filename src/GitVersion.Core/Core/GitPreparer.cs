@@ -132,17 +132,14 @@ internal class GitPreparer(
     {
         using (this.logger.StartIndentedScope($"Cloning repository from url '{repositoryUrl}'"))
         {
-            this.retryAction.Execute(() =>
+            if (clonePlan.Mode != DynamicCloneMode.Full)
             {
-                if (clonePlan.Mode != DynamicCloneMode.Full)
-                {
-                    LightweightRepository.CloneLightweight(repositoryUrl, gitDirectory, auth, clonePlan.Mode);
-                }
-                else
-                {
-                    this.repository.Clone(repositoryUrl, gitDirectory, auth);
-                }
-            });
+                LightweightRepository.CloneLightweight(repositoryUrl, gitDirectory, auth, clonePlan.Mode);
+            }
+            else
+            {
+                this.retryAction.Execute(() => this.repository.Clone(repositoryUrl, gitDirectory, auth));
+            }
         }
     }
 

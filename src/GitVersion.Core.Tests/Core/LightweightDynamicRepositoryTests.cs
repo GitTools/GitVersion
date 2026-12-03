@@ -130,7 +130,15 @@ public class LightweightDynamicRepositoryTests : TestBase
         var result = Calculate(source, caller, null, contextBranch: "develop");
 
         Git(result.Path, "symbolic-ref", "HEAD").ShouldBe("refs/heads/main");
-        Git(result.Path, "rev-parse", "HEAD").ShouldBe(source.Repository.Head.Tip.Sha);
+        var selectedSha = source.Repository.Head.Tip.Sha;
+        Git(result.Path, "rev-parse", "HEAD").ShouldBe(selectedSha);
+
+        source.Repository.MakeATaggedCommit("2.1.0");
+        var cached = Calculate(source, caller, null, contextBranch: "develop");
+
+        cached.Path.ShouldBe(result.Path);
+        Git(cached.Path, "rev-parse", "HEAD").ShouldBe(selectedSha);
+        Git(cached.Path, "rev-parse", "refs/remotes/origin/main").ShouldBe(source.Repository.Head.Tip.Sha);
     }
 
     [Test]
@@ -259,6 +267,23 @@ public class LightweightDynamicRepositoryTests : TestBase
         File.Exists(Path.Combine(clone, "index")).ShouldBeFalse();
     }
 
+    [Test]
+    public void PartialCloneRetriesLockedFetchWithoutCloningAgain()
+    {
+        var executor = new SequencedExecutor(
+        [
+            new(0, string.Empty, string.Empty),
+            new(0, string.Empty, string.Empty),
+            new(128, string.Empty, "error: cannot lock ref 'refs/remotes/origin/main'"),
+            new(0, string.Empty, string.Empty)
+        ]);
+        var mutator = new GitCliMutator(NullLogger<GitCliMutator>.Instance, executor);
+
+        mutator.CloneLightweight("https://example.test/repo.git", "unused", Authentication, DynamicCloneMode.Treeless);
+
+        executor.Commands.ShouldBe(["clone", "config", "fetch", "fetch"]);
+    }
+
     [TestCase(401, "Unauthorized")]
     [TestCase(403, "Forbidden")]
     public void PartialCloneDoesNotTreatAuthenticationErrorsAsFilterFallback(int status, string expected)
@@ -357,6 +382,19 @@ public class LightweightDynamicRepositoryTests : TestBase
         var variables = provider.GetRequiredService<IGitVersionCalculateTool>().CalculateVersionVariables();
         var repository = provider.GetRequiredService<IGitRepository>();
         return (variables.FullSemVer, repository.Path, repository.UncommittedChangesCount());
+    }
+
+    private sealed class SequencedExecutor(IEnumerable<GitCliResult> results) : IGitCliExecutor
+    {
+        private readonly Queue<GitCliResult> results = new(results);
+
+        public List<string> Commands { get; } = [];
+
+        public GitCliResult Execute(string? workingDirectory, IReadOnlyList<string> arguments)
+        {
+            Commands.Add(arguments[0]);
+            return this.results.Dequeue();
+        }
     }
 
     private static string Git(string directory, params string[] arguments)
