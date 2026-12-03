@@ -1,4 +1,5 @@
 using GitVersion.Extensions;
+using GitVersion.Helpers;
 
 namespace GitVersion.Git;
 
@@ -50,16 +51,20 @@ internal sealed class GitCliMutator(ILogger<GitCliMutator> logger, IGitCliExecut
         AddAuthentication(arguments, sourceUrl, auth);
         var filter = mode == DynamicCloneMode.Treeless ? "--filter=tree:0" : "--filter=blob:none";
         arguments.AddRange(["clone", "--bare", "--origin", "origin", "--single-branch", filter, "--no-local", "--", sourceUrl, gitDirectory]);
-        var result = this.executor.Execute(null, arguments);
-        ThrowOnFailure(result, isNetworkOperation: true);
-        if (result.StandardError.Contains("filtering not recognized by server", StringComparison.Ordinal))
+        var retry = new RetryAction<LockedFileException>();
+        retry.Execute(() =>
         {
-            this.logger.LogWarning("The remote does not support partial-clone filtering. Downloading full objects without checking out files.");
-        }
+            var result = this.executor.Execute(null, arguments);
+            ThrowOnFailure(result, isNetworkOperation: true);
+            if (result.StandardError.Contains("filtering not recognized by server", StringComparison.Ordinal))
+            {
+                this.logger.LogWarning("The remote does not support partial-clone filtering. Downloading full objects without checking out files.");
+            }
+        });
 
-        // Version calculation needs source-branch history, not only the selected branch.
-        SetConfig(gitDirectory, "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
-        Fetch(gitDirectory, "origin", [], auth);
+        // Retry each setup step without cloning again into the populated directory.
+        retry.Execute(() => SetConfig(gitDirectory, "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"));
+        retry.Execute(() => Fetch(gitDirectory, "origin", [], auth));
     }
 
     public void ValidateLightweightHistory(string workingDirectory, DynamicCloneMode mode)
