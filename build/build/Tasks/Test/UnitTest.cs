@@ -105,9 +105,7 @@ public class UnitTest : FrostingTask<BuildContext>
             Paths.TestOutput.Combine($"attempt-{attempt}").FullPath));
         var resultsDirectory = context.MakeAbsolute(root.Combine(project.GetFilenameWithoutExtension().FullPath).Combine($"net{framework}"));
         context.CleanDirectory(resultsDirectory);
-        // CI publishes coverage from the LTS target; other targets validate runtime compatibility.
-        var collectCoverage = framework == Constants.DotnetLtsLatest;
-        var args = new ProcessArgumentBuilder().AppendArguments(resultsDirectory, collectCoverage);
+        var args = new ProcessArgumentBuilder().AppendArguments(resultsDirectory);
         if (context.BuildSystem().IsRunningOnGitHubActions)
         {
             args = args.AppendGitHubArguments();
@@ -142,9 +140,9 @@ public class UnitTest : FrostingTask<BuildContext>
             }
         });
         // Coverlet can report an instrumentation error while MTP still returns success.
-        // A green test job must include machine-readable results and coverage when enabled.
+        // A green test job must include machine-readable results and coverage.
         if (exitCode == 0 && (!context.FileExists(resultsDirectory.CombineWithFilePath("results.xml"))
-            || (collectCoverage && !context.GetFiles($"{resultsDirectory.FullPath}/*cobertura*.xml").Any())))
+            || !context.GetFiles($"{resultsDirectory.FullPath}/*cobertura*.xml").Any()))
         {
             throw new CakeException($"Missing JUnit or coverage report for {project} / net{framework}.");
         }
