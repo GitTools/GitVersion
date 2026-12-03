@@ -2,7 +2,7 @@ using GitVersion.Configuration;
 using GitVersion.Git;
 using GitVersion.Helpers;
 using GitVersion.Testing.Extensions;
-using GitVersion.Testing.Git;
+using LibGit2Sharp;
 
 namespace GitVersion.Tests;
 
@@ -169,7 +169,7 @@ public class LightweightDynamicRepositoryTests : TestBase
         var path = Path.Combine(source.RepositoryPath, "large.bin");
         File.WriteAllBytes(path, bytes);
         Commands.Stage(source.Repository, path);
-        source.Repository.Commit("large blob", Generate.SignatureNow(), Generate.SignatureNow());
+        source.Repository.Commit("large blob", Generate.SignatureNow(), Generate.SignatureNow(), new());
         Git(source.RepositoryPath, "config", "uploadpack.allowFilter", "true");
         using var caller = new EmptyRepositoryFixture();
         var clone = Path.Combine(caller.RepositoryPath, "partial.git");
@@ -219,12 +219,12 @@ public class LightweightDynamicRepositoryTests : TestBase
     {
         using var source = new EmptyRepositoryFixture();
         File.WriteAllText(Path.Combine(source.RepositoryPath, "payload.txt"), "content");
-        Commands.Stage(source.Repository, "*");
-        source.Repository.Commit("payload", Generate.SignatureNow(), Generate.SignatureNow());
+        Commands.Stage(source.Repository, "payload.txt");
+        source.Repository.Commit("payload", Generate.SignatureNow(), Generate.SignatureNow(), new());
         var blob = Git(source.RepositoryPath, "rev-parse", "HEAD:payload.txt");
         var longPath = string.Join("/", Enumerable.Repeat(new string('a', 60), 6)) + "/file.txt";
         Git(source.RepositoryPath, "update-index", "--add", "--cacheinfo", $"100644,{blob},{longPath}");
-        source.Repository.Commit("long path without worktree checkout", Generate.SignatureNow(), Generate.SignatureNow());
+        Git(source.RepositoryPath, "-c", "commit.gpgsign=false", "commit", "-m", "long path without worktree checkout");
         Git(source.RepositoryPath, "tag", "1.1.0");
         Git(source.RepositoryPath, "config", "uploadpack.allowFilter", "true");
         using var caller = new EmptyRepositoryFixture();
