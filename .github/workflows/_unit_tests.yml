@@ -26,7 +26,7 @@ jobs:
         dotnet_version: ${{ fromJson(inputs.dotnet_versions) }}
 
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'macos-26' && matrix.dotnet_version == '10.0' && 135 || 45 }}
+    timeout-minutes: 45
     env:
       TEST_RESULTS: ${{ github.workspace }}/artifacts/test-results/attempt-${{ github.run_attempt }}
     steps:
@@ -45,8 +45,7 @@ jobs:
       # One attempt: retries leave stale failure annotations after a later pass.
       - name: '[Unit Test]'
         id: unit_tests
-        # macOS .NET 10 runs the full suite with coverage in a single job.
-        timeout-minutes: ${{ matrix.os == 'macos-26' && matrix.dotnet_version == '10.0' && 120 || 30 }}
+        timeout-minutes: 30
         shell: bash
         run: |
           # Explicit bash uses pipefail on every runner. Keep the log outside Cake's Clean target.
