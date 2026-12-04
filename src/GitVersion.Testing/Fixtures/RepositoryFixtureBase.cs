@@ -75,7 +75,11 @@ public abstract class RepositoryFixtureBase : IDisposable
         SequenceDiagram.Destroy(branch, sourceBranch);
     }
 
-    public static void Init(string path, string branchName = "main") => GitTestExtensions.ExecuteGitCmd($"init {path} -b {branchName}", ".");
+    public static void Init(string path, string branchName = "main")
+    {
+        using var repository = new Repository(Repository.Init(path));
+        repository.Refs.Add("HEAD", $"refs/heads/{branchName}", allowOverwrite: true);
+    }
 
     public string MakeATaggedCommit(string tag)
     {

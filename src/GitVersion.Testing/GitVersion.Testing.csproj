@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <OutputType>Library</OutputType>
+        <IsPackable>false</IsPackable>
         <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
@@ -19,5 +20,6 @@
     </ItemGroup>
     <ItemGroup>
       <ProjectReference Include="..\GitVersion.Core\GitVersion.Core.csproj" />
+      <ProjectReference Include="..\GitVersion.Git.Managed\GitVersion.Git.Managed.csproj" />
     </ItemGroup>
 </Project>
