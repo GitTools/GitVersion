@@ -32,8 +32,9 @@ updates:
         patterns:
           - "Roslynator.*"
       serilog:
-        group-by: dependency-name
+        # Keep the whole Serilog family together across all configured roots.
         patterns:
+          - "Serilog"
           - "Serilog.*"
       nunit:
         group-by: dependency-name
