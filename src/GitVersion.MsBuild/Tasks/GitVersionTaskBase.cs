@@ -15,6 +15,8 @@ public abstract class GitVersionTaskBase : ITask
 
     public string VersionFile { get; set; } = null!;
 
+    public string? VersionJson { get; set; }
+
     public TaskLoggingHelper Log { get; }
 
     public bool Execute() => GitVersionTasks.Execute(this);

@@ -106,5 +106,8 @@ internal class GitVersionTaskExecutor(
         this.gitVersionOutputTool.OutputVariables(versionVariables, this.configuration.Value.UpdateBuildNumber);
     }
 
-    private GitVersionVariables GitVersionVariables(GitVersionTaskBase task) => this.serializer.FromFile(task.VersionFile);
+    private GitVersionVariables GitVersionVariables(GitVersionTaskBase task) =>
+        !string.IsNullOrWhiteSpace(task.VersionJson)
+            ? VersionVariableSerializer.FromJson(task.VersionJson)
+            : this.serializer.FromFile(task.VersionFile);
 }
