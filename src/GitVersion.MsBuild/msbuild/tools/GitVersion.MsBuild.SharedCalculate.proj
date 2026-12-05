@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <!--
+        Helper project invoked via <MSBuild> from GitVersion.MsBuild.targets so MSBuild's
+        cross-node target-result cache deduplicates gitversion.dll execution across projects
+        and target frameworks in parallel (/m) builds.
+
+        WriteVersionInfoToBuildLog is only registered on Core MSBuild; on Full-Framework
+        MSBuild 18, TaskHostFactory (Runtime="NET") cannot locate the .NET task host from
+        a bare project without SDK imports, so the consuming project runs it inline instead.
+    -->
+    <UsingTask TaskName="WriteVersionInfoToBuildLog"
+               AssemblyFile="$(_GitVersionRunAssemblyFile)"
+               Runtime="NET"
+               Condition="'$(MSBuildRuntimeType)' == 'Core' And '$(_GitVersionRunAssemblyFile)' != ''" />
+
+    <Target Name="RunGitVersion" Returns="@(_GitVersionResult)">
+        <!--
+            Write JSON to a build-private temp file, read it into memory, and delete it
+            immediately so stdout/stderr warnings cannot corrupt the JSON payload and
+            concurrent builds never share or overwrite a file on disk.
+        -->
+        <PropertyGroup>
+            <_GitVersionTempOutputFile>$([System.IO.Path]::Combine('$([System.IO.Path]::GetTempPath())', 'GitVersion.MsBuild.$([System.Guid]::NewGuid().ToString(`N`)).json'))</_GitVersionTempOutputFile>
+            <_GitVersionExecArgs>--output file --output-file &quot;$(_GitVersionTempOutputFile)&quot;</_GitVersionExecArgs>
+            <_GitVersionExecArgs Condition="'$(_GitVersionRunArgs)' != ''">$(_GitVersionRunArgs) $(_GitVersionExecArgs)</_GitVersionExecArgs>
+        </PropertyGroup>
+
+        <Exec Command="$(_GitVersionRunFileExe) &quot;$(_GitVersionRunWorkingDirectory)&quot; $(_GitVersionExecArgs)"
+              WorkingDirectory="$(_GitVersionRunWorkingDirectory)"
+              EnvironmentVariables="GITVERSION_INTERNAL_CALLER=GitVersion.MsBuild" />
+
+        <PropertyGroup>
+            <_GitVersionJsonPayload Condition="Exists('$(_GitVersionTempOutputFile)')">$([System.IO.File]::ReadAllText('$(_GitVersionTempOutputFile)'))</_GitVersionJsonPayload>
+        </PropertyGroup>
+
+        <Delete Files="$(_GitVersionTempOutputFile)"
+                Condition="Exists('$(_GitVersionTempOutputFile)')"
+                ContinueOnError="WarnAndContinue" />
+
+        <ItemGroup>
+            <_GitVersionResult Include="InMemory">
+                <VersionJson>$(_GitVersionJsonPayload)</VersionJson>
+            </_GitVersionResult>
+        </ItemGroup>
+    </Target>
+
+    <Target Name="WriteVersionInfoToBuildLog" Condition="'$(MSBuildRuntimeType)' == 'Core'">
+        <WriteVersionInfoToBuildLog SolutionDirectory="$(_GitVersionRunPath)"
+                                    VersionJson="$(_GitVersionRunVersionJson)" />
+    </Target>
+</Project>
