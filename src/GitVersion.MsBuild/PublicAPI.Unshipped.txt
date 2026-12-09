@@ -1,1 +1,4 @@
 #nullable enable
+GitVersion.MsBuild.Tasks.GitVersionTaskBase.VersionJson.get -> string?
+GitVersion.MsBuild.Tasks.GitVersionTaskBase.VersionJson.set -> void
+

@@ -37,6 +37,8 @@
         <Compile Include="..\GitVersion.Core.Tests\Extensions\MockCollectionExtensions.cs" Link="Extensions\MockCollectionExtensions.cs" />
     </ItemGroup>
     <ItemGroup>
+        <None Include="../GitVersion.MsBuild/msbuild/tools/GitVersion.MsBuild.props" Link="msbuild/GitVersion.MsBuild.props" CopyToOutputDirectory="PreserveNewest" />
         <None Include="../GitVersion.MsBuild/msbuild/tools/GitVersion.MsBuild.targets" Link="msbuild/GitVersion.MsBuild.targets" CopyToOutputDirectory="PreserveNewest" />
+        <None Include="../GitVersion.MsBuild/msbuild/tools/GitVersion.MsBuild.SharedCalculate.proj" Link="msbuild/GitVersion.MsBuild.SharedCalculate.proj" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 </Project>
