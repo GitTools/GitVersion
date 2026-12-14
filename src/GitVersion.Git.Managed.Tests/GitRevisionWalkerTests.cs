@@ -1,11 +1,11 @@
-using System.Runtime.CompilerServices;
+using LibGit2Sharp;
 
 namespace GitVersion.Git.Managed.Tests;
 
 /// <summary>
-/// Validates <see cref="GitRevisionWalker"/> ordering against recorded LibGit2Sharp baselines
-/// and merge-base results against Git CLI on the same fixture repositories, preserving
-/// the history semantics GitVersion's version calculation depends on.
+/// Validates <see cref="GitRevisionWalker"/> ordering and merge-base results against libgit2
+/// (via LibGit2Sharp) on the same fixture repositories — the parity GitVersion's version
+/// calculation depends on.
 /// </summary>
 [TestFixture]
 public class GitRevisionWalkerTests
@@ -22,7 +22,7 @@ public class GitRevisionWalkerTests
     ];
 
     [TestCaseSource(nameof(SortCombinations))]
-    public void LinearHistoryMatchesRecordedWalks(string sortName)
+    public void LinearHistoryMatchesLibGit2(string sortName)
     {
         var sort = Enum.Parse<GitRevisionSortStrategies>(sortName);
         using var repository = CreateLinearRepository();
@@ -31,7 +31,7 @@ public class GitRevisionWalkerTests
     }
 
     [TestCaseSource(nameof(SortCombinations))]
-    public void MergedHistoryMatchesRecordedWalks(string sortName)
+    public void MergedHistoryMatchesLibGit2(string sortName)
     {
         var sort = Enum.Parse<GitRevisionSortStrategies>(sortName);
         using var repository = CreateMergedRepository();
@@ -40,7 +40,7 @@ public class GitRevisionWalkerTests
     }
 
     [TestCaseSource(nameof(SortCombinations))]
-    public void MergedHistoryWithExcludesMatchesRecordedWalks(string sortName)
+    public void MergedHistoryWithExcludesMatchesLibGit2(string sortName)
     {
         var sort = Enum.Parse<GitRevisionSortStrategies>(sortName);
         using var repository = CreateMergedRepository();
@@ -54,7 +54,7 @@ public class GitRevisionWalkerTests
     }
 
     [TestCaseSource(nameof(SortCombinations))]
-    public void EqualCommitterTimestampsMatchRecordedWalks(string sortName)
+    public void EqualCommitterTimestampsMatchLibGit2(string sortName)
     {
         var sort = Enum.Parse<GitRevisionSortStrategies>(sortName);
         using var repository = CreateEqualTimestampRepository();
@@ -63,7 +63,7 @@ public class GitRevisionWalkerTests
     }
 
     [TestCaseSource(nameof(SortCombinations))]
-    public void CrissCrossHistoryMatchesRecordedWalks(string sortName)
+    public void CrissCrossHistoryMatchesLibGit2(string sortName)
     {
         var sort = Enum.Parse<GitRevisionSortStrategies>(sortName);
         using var repository = CreateCrissCrossRepository();
@@ -72,7 +72,7 @@ public class GitRevisionWalkerTests
     }
 
     [TestCaseSource(nameof(SortCombinations))]
-    public void OctopusMergeMatchesRecordedWalks(string sortName)
+    public void OctopusMergeMatchesLibGit2(string sortName)
     {
         var sort = Enum.Parse<GitRevisionSortStrategies>(sortName);
         using var repository = CreateOctopusRepository();
@@ -82,7 +82,7 @@ public class GitRevisionWalkerTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void FirstParentWalksMatchRecordedWalks(bool withExclude)
+    public void FirstParentWalksMatchLibGit2(bool withExclude)
     {
         using var repository = CreateMergedRepository();
 
@@ -100,7 +100,7 @@ public class GitRevisionWalkerTests
     }
 
     [Test]
-    public void MultipleIncludesMatchRecordedWalks()
+    public void MultipleIncludesMatchLibGit2()
     {
         using var repository = CreateMergedRepository();
         // Include two historic points rather than the merged tip.
@@ -112,9 +112,17 @@ public class GitRevisionWalkerTests
         options.Include.Add(GitObjectId.Parse(second));
 
         using var store = repository.OpenObjectStore();
-        var actual = new GitRevisionWalker(store).Walk(options).Select(commit => commit.Message.TrimEnd());
+        var actual = new GitRevisionWalker(store).Walk(options).Select(commit => commit.Sha.ToString()).ToList();
 
-        actual.ShouldBe(["main 1", "feature 2", "feature 1", "main 0"]);
+        using var libgit2 = new Repository(repository.RepositoryPath);
+        var filter = new global::LibGit2Sharp.CommitFilter
+        {
+            IncludeReachableFrom = new[] { first, second },
+            SortBy = global::LibGit2Sharp.CommitSortStrategies.Topological | global::LibGit2Sharp.CommitSortStrategies.Time
+        };
+        var expected = libgit2.Commits.QueryBy(filter).Select(commit => commit.Sha).ToList();
+
+        actual.ShouldBe(expected);
     }
 
     [Test]
@@ -238,57 +246,68 @@ public class GitRevisionWalkerTests
         Should.Throw<GitObjectStoreException>(() => new GitRevisionWalker(store).Walk(options));
     }
 
-    // Captured from LibGit2Sharp 0.32.0 before removal. Messages are unique in these
-    // deterministic histories, so this pins exact walk ordering without a native oracle.
-    private static readonly Dictionary<string, string[]> RecordedWalks = LoadRecordedWalks();
-
-    private static Dictionary<string, string[]> LoadRecordedWalks()
-    {
-        using var stream = typeof(GitRevisionWalkerTests).Assembly.GetManifestResourceStream("GitVersion.Approved.RevisionWalks.json")!;
-        return JsonSerializer.Deserialize<Dictionary<string, string[]>>(stream)!;
-    }
-
-    private static void AssertWalkParity(GitTestRepository repository, GitRevisionWalkOptions options, bool head, string? excludeSha = null, [CallerMemberName] string scenario = "")
+    private static void AssertWalkParity(GitTestRepository repository, GitRevisionWalkOptions options, bool head, string? excludeSha = null)
     {
         if (head)
         {
             options.Include.Add(repository.ResolveId("HEAD"));
         }
 
-        var fixture = scenario switch
-        {
-            _ when scenario.StartsWith("Linear", StringComparison.Ordinal) => "Linear",
-            _ when scenario.StartsWith("Equal", StringComparison.Ordinal) => "EqualTimestamp",
-            _ when scenario.StartsWith("CrissCross", StringComparison.Ordinal) => "CrissCross",
-            _ when scenario.StartsWith("Octopus", StringComparison.Ordinal) => "Octopus",
-            _ => "Merged"
-        };
         using var store = repository.OpenObjectStore();
-        var commits = new GitRevisionWalker(store).Walk(options);
-        var key = $"{fixture}/{(int)options.Sort}/{options.FirstParentOnly}/{excludeSha != null}";
-        commits.Select(c => c.Message.TrimEnd()).ShouldBe(RecordedWalks[key], key);
-        var arguments = new List<string> { "rev-list", options.Include[0].ToString() };
-        if (options.FirstParentOnly)
+        var actual = new GitRevisionWalker(store).Walk(options).Select(commit => commit.Sha.ToString()).ToList();
+
+        using var libgit2 = new Repository(repository.RepositoryPath);
+        var filter = new global::LibGit2Sharp.CommitFilter
         {
-            arguments.Add("--first-parent");
+            IncludeReachableFrom = options.Include[0].ToString(),
+            SortBy = ToLibGit2Sort(options.Sort),
+            FirstParentOnly = options.FirstParentOnly
+        };
+
+        if (excludeSha is not null)
+        {
+            filter.ExcludeReachableFrom = excludeSha;
         }
 
-        if (excludeSha != null)
-        {
-            arguments.Add("^" + excludeSha);
-        }
+        var expected = libgit2.Commits.QueryBy(filter).Select(commit => commit.Sha).ToList();
 
-        commits.Select(c => c.Sha.ToString()).Order().ShouldBe(repository.Run([.. arguments]).Split('\n', StringSplitOptions.RemoveEmptyEntries).Order());
-        commits.ShouldNotBeEmpty();
+        actual.ShouldBe(expected, $"sort: {options.Sort}, firstParent: {options.FirstParentOnly}, exclude: {excludeSha}");
+        actual.ShouldNotBeEmpty();
     }
 
     private static void AssertMergeBaseParity(GitTestRepository repository, string first, string second)
     {
         using var store = repository.OpenObjectStore();
         var actual = new GitRevisionWalker(store).FindMergeBase(GitObjectId.Parse(first), GitObjectId.Parse(second));
-        var expected = repository.Run("merge-base", "--all", first, second).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+        using var libgit2 = new Repository(repository.RepositoryPath);
+        var expected = libgit2.ObjectDatabase.FindMergeBase(libgit2.Lookup<Commit>(first), libgit2.Lookup<Commit>(second));
+
+        expected.ShouldNotBeNull();
         actual.ShouldNotBeNull();
-        expected.ShouldContain(actual.Value.ToString());
+        actual.Value.ToString().ShouldBe(expected.Sha);
+    }
+
+    private static global::LibGit2Sharp.CommitSortStrategies ToLibGit2Sort(GitRevisionSortStrategies sort)
+    {
+        var result = global::LibGit2Sharp.CommitSortStrategies.None;
+
+        if (sort.HasFlag(GitRevisionSortStrategies.Topological))
+        {
+            result |= global::LibGit2Sharp.CommitSortStrategies.Topological;
+        }
+
+        if (sort.HasFlag(GitRevisionSortStrategies.Time))
+        {
+            result |= global::LibGit2Sharp.CommitSortStrategies.Time;
+        }
+
+        if (sort.HasFlag(GitRevisionSortStrategies.Reverse))
+        {
+            result |= global::LibGit2Sharp.CommitSortStrategies.Reverse;
+        }
+
+        return result;
     }
 
     private static void DeleteLooseObject(GitTestRepository repository, string sha)
