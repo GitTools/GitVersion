@@ -148,7 +148,7 @@ public class GitVersionExecutorTests : TestBase
         try
         {
             // create a branch and a new worktree for it
-            var repo = new Repository(fixture.RepositoryPath);
+            using var repo = new Repository(fixture.RepositoryPath);
             repo.Worktrees.Add("worktree", worktreePath, false);
 
             const string targetUrl = "https://github.com/GitTools/GitVersion.git";
@@ -389,7 +389,7 @@ public class GitVersionExecutorTests : TestBase
         try
         {
             // create a branch and a new worktree for it
-            var repo = new Repository(fixture.RepositoryPath);
+            using var repo = new Repository(fixture.RepositoryPath);
             repo.Worktrees.Add("worktree", worktreePath, false);
 
             const string targetUrl = "https://github.com/GitTools/GitVersion.git";
@@ -445,7 +445,7 @@ public class GitVersionExecutorTests : TestBase
         try
         {
             // create a branch and a new worktree for it
-            var repo = new Repository(fixture.RepositoryPath);
+            using var repo = new Repository(fixture.RepositoryPath);
             repo.Worktrees.Add("worktree", worktreePath, false);
 
             var gitVersionOptions = new GitVersionOptions { WorkingDirectory = worktreePath };
@@ -719,7 +719,7 @@ public class GitVersionExecutorTests : TestBase
             services.AddSingleton<IGitRepositoryInfo>(sp =>
             {
                 var fs = sp.GetRequiredService<IFileSystem>();
-                return new GitRepositoryInfo(fs, options);
+                return new GitVersion.Git.ManagedGitRepositoryInfo(fs, options);
             });
         });
 
