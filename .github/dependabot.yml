@@ -44,6 +44,7 @@ updates:
       LibGit2Sharp:
         group-by: dependency-name
         patterns:
+          - "LibGit2Sharp"
           - "LibGit2Sharp.*"
       JsonSchemaNet:
         group-by: dependency-name
