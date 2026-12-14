@@ -29,8 +29,7 @@ public class RepositoryStoreTests : TestBase
         using var fixture = new EmptyRepositoryFixture();
         fixture.MakeACommit("initial");
         fixture.BranchTo("develop");
-        var fixtureRepository = fixture.Repository.ToGitRepository();
-        var expectedReleaseMergeBase = fixtureRepository.Head.Tip;
+        var expectedReleaseMergeBase = fixture.Repository.Head.Tip.Sha;
 
         // Create release from develop
         fixture.BranchTo("release-2.0.0");
@@ -38,7 +37,7 @@ public class RepositoryStoreTests : TestBase
         // Make some commits on release
         fixture.MakeACommit("release 1");
         fixture.MakeACommit("release 2");
-        var expectedDevelopMergeBase = fixtureRepository.Head.Tip;
+        var expectedDevelopMergeBase = fixture.Repository.Head.Tip.Sha;
 
         // First forward merge release to develop
         fixture.Checkout("develop");
@@ -54,6 +53,7 @@ public class RepositoryStoreTests : TestBase
         // Checkout to release (no new commits)
         fixture.Checkout("release-2.0.0");
 
+        using var fixtureRepository = fixture.Repository.ToGitRepository();
         var develop = fixtureRepository.FindBranch("develop");
         var release = fixtureRepository.FindBranch("release-2.0.0");
         var gitRepoMetadataProvider = new RepositoryStore(this.logger, fixtureRepository);
@@ -64,8 +64,8 @@ public class RepositoryStoreTests : TestBase
 
         fixtureRepository.DumpGraph();
 
-        releaseBranchMergeBase.ShouldBe(expectedReleaseMergeBase);
-        developMergeBase.ShouldBe(expectedDevelopMergeBase);
+        releaseBranchMergeBase.ShouldNotBeNull().Sha.ShouldBe(expectedReleaseMergeBase);
+        developMergeBase.ShouldNotBeNull().Sha.ShouldBe(expectedDevelopMergeBase);
     }
 
     [Test]
@@ -83,8 +83,7 @@ public class RepositoryStoreTests : TestBase
         using var fixture = new EmptyRepositoryFixture();
         fixture.MakeACommit("initial");
         fixture.BranchTo("develop");
-        var fixtureRepository = fixture.Repository.ToGitRepository();
-        var expectedReleaseMergeBase = fixtureRepository.Head.Tip;
+        var expectedReleaseMergeBase = fixture.Repository.Head.Tip.Sha;
 
         // Create release from develop
         fixture.BranchTo("release-2.0.0");
@@ -92,7 +91,7 @@ public class RepositoryStoreTests : TestBase
         // Make some commits on release
         fixture.MakeACommit("release 1");
         fixture.MakeACommit("release 2");
-        var expectedDevelopMergeBase = fixtureRepository.Head.Tip;
+        var expectedDevelopMergeBase = fixture.Repository.Head.Tip.Sha;
 
         // First forward merge release to develop
         fixture.Checkout("develop");
@@ -110,6 +109,7 @@ public class RepositoryStoreTests : TestBase
         // Checkout to release (no new commits)
         fixture.Checkout("release-2.0.0");
 
+        using var fixtureRepository = fixture.Repository.ToGitRepository();
         var develop = fixtureRepository.FindBranch("develop");
         var release = fixtureRepository.FindBranch("release-2.0.0");
         var gitRepoMetadataProvider = new RepositoryStore(this.logger, fixtureRepository);
@@ -120,8 +120,8 @@ public class RepositoryStoreTests : TestBase
 
         fixtureRepository.DumpGraph();
 
-        releaseBranchMergeBase.ShouldBe(expectedReleaseMergeBase);
-        developMergeBase.ShouldBe(expectedDevelopMergeBase);
+        releaseBranchMergeBase.ShouldNotBeNull().Sha.ShouldBe(expectedReleaseMergeBase);
+        developMergeBase.ShouldNotBeNull().Sha.ShouldBe(expectedDevelopMergeBase);
     }
 
     [Test]
@@ -144,8 +144,7 @@ public class RepositoryStoreTests : TestBase
         using var fixture = new EmptyRepositoryFixture();
         fixture.MakeACommit("initial");
         fixture.BranchTo("develop");
-        var fixtureRepository = fixture.Repository.ToGitRepository();
-        var expectedReleaseMergeBase = fixtureRepository.Head.Tip;
+        var expectedReleaseMergeBase = fixture.Repository.Head.Tip.Sha;
 
         // Create release from develop
         fixture.BranchTo("release-2.0.0");
@@ -175,7 +174,7 @@ public class RepositoryStoreTests : TestBase
         // Make some new commit on release
         fixture.MakeACommit("release 4");
         fixture.MakeACommit("release 5");
-        var expectedDevelopMergeBase = fixtureRepository.Head.Tip;
+        var expectedDevelopMergeBase = fixture.Repository.Head.Tip.Sha;
 
         // Second merge release to develop
         fixture.Checkout("develop");
@@ -184,6 +183,7 @@ public class RepositoryStoreTests : TestBase
         // Checkout to release (no new commits)
         fixture.Checkout("release-2.0.0");
 
+        using var fixtureRepository = fixture.Repository.ToGitRepository();
         var develop = fixtureRepository.FindBranch("develop");
         var release = fixtureRepository.FindBranch("release-2.0.0");
 
@@ -195,8 +195,8 @@ public class RepositoryStoreTests : TestBase
 
         fixtureRepository.DumpGraph();
 
-        releaseBranchMergeBase.ShouldBe(expectedReleaseMergeBase);
-        developMergeBase.ShouldBe(expectedDevelopMergeBase);
+        releaseBranchMergeBase.ShouldNotBeNull().Sha.ShouldBe(expectedReleaseMergeBase);
+        developMergeBase.ShouldNotBeNull().Sha.ShouldBe(expectedDevelopMergeBase);
     }
 
     [Test]
