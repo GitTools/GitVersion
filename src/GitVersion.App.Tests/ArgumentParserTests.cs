@@ -473,6 +473,7 @@ public class ArgumentParserTests : TestBase
 
     [TestCase("targetDirectoryPath -x logFilePath")]
     [TestCase("--invalid-argument")]
+    [TestCase("--url https://example.test/repo.git --partial-clone")]
     public void UnknownArgumentsShouldThrow(string arguments)
     {
         var exception = Assert.Throws<WarningException>(() => this.argumentParser.ParseArguments(arguments));
@@ -861,37 +862,19 @@ public class ArgumentParserTests : TestBase
         arguments.EnsureAssemblyInfo.ShouldBe(false);
     }
 
-    [TestCase("--partial-clone")]
-    [TestCase("--partial-clone false")]
     [TestCase("--no-partial-clone")]
     [TestCase("--no-partial-clone false")]
-    public void PartialCloneRequiresUrl(string flag) =>
+    public void NoPartialCloneRequiresUrl(string flag) =>
         Should.Throw<WarningException>(() => this.argumentParser.ParseArguments(flag))
             .Message.ShouldContain("requires --url");
 
     [TestCase("", true)]
     [TestCase("--no-partial-clone", false)]
-    [TestCase("--partial-clone false", false)]
+    [TestCase("--no-partial-clone false", true)]
     public void DynamicCloneDefaultsToPartialUnlessDisabled(string flag, bool expected)
     {
         var arguments = this.argumentParser.ParseArguments($"--url https://example.test/repo.git {flag}");
         arguments.ToOptions().RepositoryInfo.UsePartialClone.ShouldBe(expected);
-    }
-
-    [TestCase("--partial-clone --no-partial-clone")]
-    [TestCase("--partial-clone false --no-partial-clone")]
-    [TestCase("--partial-clone --no-partial-clone false")]
-    public void ConflictingCloneFlagsAreRejected(string flags) =>
-        Should.Throw<WarningException>(() =>
-            this.argumentParser.ParseArguments($"--url https://example.test/repo.git {flags}"))
-            .Message.ShouldContain("Cannot combine");
-
-    [Test]
-    public void PartialCloneIsPassedToRepositoryOptions()
-    {
-        var arguments = this.argumentParser.ParseArguments("--url https://example.test/repo.git --partial-clone");
-        arguments.UsePartialClone.ShouldBeTrue();
-        arguments.ToOptions().RepositoryInfo.UsePartialClone.ShouldBeTrue();
     }
 
     [Test]
