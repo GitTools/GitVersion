@@ -138,7 +138,7 @@ internal class GitPreparer(
             }
             else
             {
-                this.retryAction.Execute(() => this.repository.Clone(repositoryUrl, gitDirectory, auth));
+                this.repository.Clone(repositoryUrl, gitDirectory, auth);
             }
         }
     }

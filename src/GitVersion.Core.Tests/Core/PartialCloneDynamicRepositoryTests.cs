@@ -268,6 +268,21 @@ public class PartialCloneDynamicRepositoryTests : TestBase
     }
 
     [Test]
+    public void FullCloneRetriesOnLockContention()
+    {
+        var executor = new SequencedExecutor(
+        [
+            new(128, string.Empty, "error: cannot lock ref 'refs/remotes/origin/main'"),
+            new(0, string.Empty, string.Empty)
+        ]);
+        var mutator = new GitCliMutator(NullLogger<GitCliMutator>.Instance, executor);
+
+        mutator.Clone("https://example.test/repo.git", "unused", Authentication);
+
+        executor.Commands.ShouldBe(["clone", "clone"]);
+    }
+
+    [Test]
     public void PartialCloneRetriesLockedFetchWithoutCloningAgain()
     {
         var executor = new SequencedExecutor(

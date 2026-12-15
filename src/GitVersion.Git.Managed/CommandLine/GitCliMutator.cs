@@ -37,8 +37,12 @@ internal sealed class GitCliMutator(ILogger<GitCliMutator> logger, IGitCliExecut
         AddAuthentication(arguments, sourceUrl, auth);
         arguments.AddRange(["clone", "--no-checkout", sourceUrl, workdirPath]);
 
-        var result = this.executor.Execute(null, arguments);
-        ThrowOnFailure(result, isNetworkOperation: true);
+        var retry = new RetryAction<LockedFileException>();
+        retry.Execute(() =>
+        {
+            var result = this.executor.Execute(null, arguments);
+            ThrowOnFailure(result, isNetworkOperation: true);
+        });
         this.logger.LogInformation("Cloned repository '{SourceUrl}' into '{WorkdirPath}'", sourceUrl, workdirPath);
     }
 
