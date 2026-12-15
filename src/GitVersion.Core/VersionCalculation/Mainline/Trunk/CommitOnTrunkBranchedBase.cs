@@ -24,7 +24,7 @@ internal abstract class CommitOnTrunkBranchedBase : IIncrementer
         }
 
         var incrementForcedByBranch = iteration.Configuration.Increment == IncrementStrategy.Inherit
-            ? commit.GetIncrementForcedByBranch(context.Configuration)
+            ? effectiveConfiguration.Increment.ToVersionField()
             : iteration.Configuration.Increment.ToVersionField();
         context.Increment = incrementForcedByBranch;
 

@@ -12,8 +12,7 @@ internal sealed class MainlineVersionStrategy(
     IRepositoryStore repositoryStore,
     ITaggedSemanticVersionService taggedSemanticVersionService,
     IIncrementStrategyFinder incrementStrategyFinder,
-    IEnvironment environment,
-    IOptions<GitVersionOptions> options)
+    IEnvironment environment)
     : IVersionStrategy
 {
     private volatile int iterationCounter;
@@ -86,7 +85,7 @@ internal sealed class MainlineVersionStrategy(
             configuration: branchConfiguration
         );
 
-        var commitsInReverseOrder = GetCommitsInReverseOrder();
+        var commitsInReverseOrder = Context.CurrentBranchCommitsBeforeIgnore;
 
         var taggedSemanticVersion = TaggedSemanticVersions.OfBranch;
         if (branchConfiguration.TrackMergeTarget == true)
@@ -119,23 +118,6 @@ internal sealed class MainlineVersionStrategy(
         );
 
         yield return DetermineBaseVersion(iteration, targetLabel, this.incrementStrategyFinder, Context.Configuration, this.environment, Context.CurrentCommit);
-    }
-
-    private IEnumerable<ICommit> GetCommitsInReverseOrder()
-    {
-        // CurrentCommit can precede ignored commits at the tip. Retain those commits for branch transitions,
-        // and preserve the timestamp bound for an explicit historical revision before applying ignore rules.
-        var commitId = options.Value.RepositoryInfo.CommitId;
-        if (commitId.IsNullOrWhiteSpace())
-        {
-            return Context.CurrentBranch.Commits;
-        }
-
-        var requestedCommit = Context.CurrentBranch.Commits
-            .FirstOrDefault(commit => string.Equals(commit.Sha, commitId, StringComparison.OrdinalIgnoreCase));
-        return requestedCommit is null
-            ? Context.CurrentBranchCommits
-            : Context.CurrentBranch.Commits.GetCommitsPriorTo(requestedCommit.When);
     }
 
     private MainlineIteration CreateIteration(
@@ -176,11 +158,13 @@ internal sealed class MainlineVersionStrategy(
                 continue;
             }
 
-            ApplyBranchedFromTransition(item, iteration, targetBranch, state);
+            var isIgnored = ignoreFilters.Any(filter => filter.Exclude(item, out _));
+            ApplyBranchedFromTransition(item, iteration, targetBranch, state, isIgnored);
 
             // Ignored branch points still define the source configuration of the remaining history.
-            if (ignoreFilters.Any(filter => filter.Exclude(item, out _)))
+            if (isIgnored)
             {
+                iteration.CreateCommit(item, state.BranchName, state.Configuration, isIgnored: true);
                 continue;
             }
 
@@ -200,7 +184,7 @@ internal sealed class MainlineVersionStrategy(
     }
 
     private void ApplyBranchedFromTransition(
-        ICommit item, MainlineIteration iteration, IBranch targetBranch, TraversalState state)
+        ICommit item, MainlineIteration iteration, IBranch targetBranch, TraversalState state, bool isIgnored)
     {
         if (!state.CommitsWasBranchedFromLazy.Value.TryGetValue(item, out var effectiveConfigurationsWasBranchedFrom))
         {
@@ -219,7 +203,7 @@ internal sealed class MainlineVersionStrategy(
             !element.Branch.Equals(effectiveConfigurationWasBranchedFrom.Branch)
                 && element.Branch.Equals(targetBranch)))
         {
-            iteration.CreateCommit(null, targetBranch.Name, Context.Configuration.GetBranchConfiguration(targetBranch));
+            iteration.CreateCommit(null, targetBranch.Name, Context.Configuration.GetBranchConfiguration(targetBranch), isIgnored);
         }
 
         state.Configuration = effectiveConfigurationWasBranchedFrom.Value;
@@ -295,7 +279,7 @@ internal sealed class MainlineVersionStrategy(
         string? targetLabel, TraversalState state, HashSet<ICommit> traversedCommits)
     {
         Lazy<IReadOnlyCollection<ICommit>> mergedCommitsInReverseOrderLazy = new(
-            () => [.. this.incrementStrategyFinder.GetMergedCommits(item, 1, Context.Configuration.Ignore).Reverse()]
+            () => [.. this.incrementStrategyFinder.GetMergedCommits(item, 1, EmptyIgnoreConfiguration.Instance).Reverse()]
         );
 
         if ((state.Configuration.TrackMergeMessage ?? Context.Configuration.TrackMergeMessage) != true
@@ -320,7 +304,7 @@ internal sealed class MainlineVersionStrategy(
             }
 
             mergedCommitsInReverseOrderLazy = new(
-                () => [.. this.incrementStrategyFinder.GetMergedCommits(item, 0, Context.Configuration.Ignore).Reverse()]
+                () => [.. this.incrementStrategyFinder.GetMergedCommits(item, 0, EmptyIgnoreConfiguration.Instance).Reverse()]
             );
             childConfiguration = state.Configuration;
             childBranchName = iteration.BranchName;

@@ -1,9 +1,9 @@
 flowchart TD
     Enabled["Mainline enabled"] --> Tags["Gather eligible tags and branch context"]
-    Tags --> Traverse["Walk selected branch history;<br/>retain ignored tip boundaries"]
+    Tags --> Traverse["Walk context-selected history;<br/>retain ignored boundaries"]
     Traverse --> Branch["Apply branch-point transitions"]
-    Branch --> Filter["Exclude ignored commits<br/>from increment calculation"]
-    Filter --> State["Build included commit state<br/>and recursive merge iterations"]
+    Branch --> Filter["Keep ignored configuration ancestry;<br/>exclude ignored increments and tags"]
+    Filter --> State["Build included commit state;<br/>discover unfiltered merge history recursively"]
     State --> Pre["Enrich version and increment context"]
     Pre --> Rules["Apply matching trunk/non-trunk rules"]
     Rules --> Post["Clean up context after each commit"]
