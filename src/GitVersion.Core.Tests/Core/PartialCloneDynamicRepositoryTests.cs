@@ -182,7 +182,7 @@ public class PartialCloneDynamicRepositoryTests : TestBase
         using var caller = new EmptyRepositoryFixture();
         var clone = Path.Combine(caller.RepositoryPath, "partial.git");
 
-        Mutator.PartialClone(new Uri(source.RepositoryPath.TrimEnd('/', '\\')).AbsoluteUri, clone, Authentication, DynamicCloneMode.Blobless);
+        Mutator.Clone(new Uri(source.RepositoryPath.TrimEnd('/', '\\')).AbsoluteUri, clone, Authentication, DynamicCloneMode.Blobless);
         Mutator.ValidatePartialCloneHistory(clone, DynamicCloneMode.Blobless);
 
         Git(clone, "config", "remote.origin.promisor").ShouldBe("true");
@@ -259,7 +259,7 @@ public class PartialCloneDynamicRepositoryTests : TestBase
         var mutator = new GitCliMutator(new TestLogger<GitCliMutator>(messages.Add), Executor);
         var clone = Path.Combine(caller.RepositoryPath, "fallback.git");
 
-        mutator.PartialClone(new Uri(source.RepositoryPath.TrimEnd('/', '\\')).AbsoluteUri, clone, Authentication, DynamicCloneMode.Blobless);
+        mutator.Clone(new Uri(source.RepositoryPath.TrimEnd('/', '\\')).AbsoluteUri, clone, Authentication, DynamicCloneMode.Blobless);
 
         messages.ShouldContain(message => message.Contains("does not support partial-clone filtering", StringComparison.Ordinal));
         Git(clone, "rev-list", "--objects", "--missing=print", "--all").ShouldNotContain("?");
@@ -294,7 +294,7 @@ public class PartialCloneDynamicRepositoryTests : TestBase
         ]);
         var mutator = new GitCliMutator(NullLogger<GitCliMutator>.Instance, executor);
 
-        mutator.PartialClone("https://example.test/repo.git", "unused", Authentication, DynamicCloneMode.Treeless);
+        mutator.Clone("https://example.test/repo.git", "unused", Authentication, DynamicCloneMode.Treeless);
 
         executor.Commands.ShouldBe(["clone", "config", "fetch", "fetch"]);
     }
@@ -306,7 +306,7 @@ public class PartialCloneDynamicRepositoryTests : TestBase
         var mutator = new GitCliMutator(NullLogger<GitCliMutator>.Instance,
             new MissingHistoryExecutor("", 128, $"fatal: The requested URL returned error: {status}"));
 
-        var error = Should.Throw<InvalidOperationException>(() => mutator.PartialClone("https://example.test/repo.git", "unused", Authentication, DynamicCloneMode.Treeless));
+        var error = Should.Throw<InvalidOperationException>(() => mutator.Clone("https://example.test/repo.git", "unused", Authentication, DynamicCloneMode.Treeless));
 
         error.Message.ShouldStartWith(expected);
     }
