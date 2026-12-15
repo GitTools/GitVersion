@@ -11,6 +11,23 @@ internal sealed partial class ManagedGitRepository(ILogger<ManagedGitRepository>
     public void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth) =>
         CliMutator.Clone(sourceUrl, workdirPath, auth);
 
+    void IMutatingGitRepository.Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth, DynamicCloneMode mode) =>
+        CliMutator.Clone(sourceUrl, workdirPath, auth, mode);
+
+    void IMutatingGitRepository.SelectBranchWithoutCheckout(string canonicalName)
+    {
+        var otherLocalBranches = Branches.Where(branch => !branch.IsRemote && branch.Name.Canonical != canonicalName)
+            .Select(branch => branch.Name.Canonical).ToArray();
+        CliMutator.CreateSymbolicReference(CliWorkingDirectory, "HEAD", canonicalName);
+        foreach (var branch in otherLocalBranches)
+        {
+            CliMutator.DeleteReference(CliWorkingDirectory, branch);
+        }
+        Invalidate();
+    }
+
+    void IMutatingGitRepository.ValidatePartialCloneHistory(DynamicCloneMode mode) => CliMutator.ValidatePartialCloneHistory(CliWorkingDirectory, mode);
+
     public void Checkout(string commitOrBranchSpec)
     {
         CliMutator.Checkout(CliWorkingDirectory, commitOrBranchSpec);

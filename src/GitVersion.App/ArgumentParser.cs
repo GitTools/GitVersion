@@ -398,6 +398,11 @@ internal class ArgumentParser(
 
     private static void MapRemoteOptions(Arguments arguments, ParseResult parseResult, CommandOptions options)
     {
+        arguments.UsePartialClone = !parseResult.GetValue(options.NoPartialClone);
+        if (parseResult.GetResult(options.NoPartialClone) is { Implicit: false } && string.IsNullOrWhiteSpace(parseResult.GetValue(options.Url)))
+        {
+            throw new WarningException("--no-partial-clone requires --url.");
+        }
         if (parseResult.GetValue(options.Url) is { } url)
         {
             arguments.TargetUrl = url;
@@ -590,6 +595,10 @@ internal class ArgumentParser(
         {
             Description = "By default dynamic repositories will be cloned to %tmp%. Use this option to override"
         };
+        var noPartialClone = new Option<bool>("--no-partial-clone")
+        {
+            Description = "With --url, use a full clone and checkout instead of the default partial clone."
+        };
         var configCommand = new Command("config", "Manages GitVersion configuration.");
         configCommand.SetAction(_ => { });
         var migrate = new Command("migrate", "Migrates a v6 configuration document to the v7 structure.");
@@ -661,6 +670,7 @@ internal class ArgumentParser(
             password,
             commit,
             dynamicRepoLocation,
+            noPartialClone,
             cliSchema,
             telemetryOptOut
         };
@@ -685,7 +695,7 @@ internal class ArgumentParser(
             VerbosityOption: verbosity, UpdateAssemblyInfo: updateAssemblyInfo, UpdateProjectFiles: updateProjectFiles,
             EnsureAssemblyInfo: ensureAssemblyInfo, UpdateWixVersionFile: updateWixVersionFile,
             Url: url, Branch: branch, Username: username, Password: password,
-            Commit: commit, DynamicRepoLocation: dynamicRepoLocation,
+            Commit: commit, DynamicRepoLocation: dynamicRepoLocation, NoPartialClone: noPartialClone,
             ConfigCommand: configCommand, Migrate: migrate,
             MigrationInputFile: migrationInputFile, MigrationOutputFile: migrationOutputFile,
             InPlace: inPlace, Force: force, Get: get, PropertyPath: propertyPath, CliSchema: cliSchema,
@@ -819,6 +829,7 @@ internal class ArgumentParser(
         Option<string?> Password,
         Option<string?> Commit,
         Option<string?> DynamicRepoLocation,
+        Option<bool> NoPartialClone,
         Command ConfigCommand,
         Command Migrate,
         Option<string?> MigrationInputFile,
