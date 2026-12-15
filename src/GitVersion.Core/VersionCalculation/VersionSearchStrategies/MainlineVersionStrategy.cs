@@ -12,7 +12,8 @@ internal sealed class MainlineVersionStrategy(
     IRepositoryStore repositoryStore,
     ITaggedSemanticVersionService taggedSemanticVersionService,
     IIncrementStrategyFinder incrementStrategyFinder,
-    IEnvironment environment)
+    IEnvironment environment,
+    IOptions<GitVersionOptions> options)
     : IVersionStrategy
 {
     private volatile int iterationCounter;
@@ -85,7 +86,7 @@ internal sealed class MainlineVersionStrategy(
             configuration: branchConfiguration
         );
 
-        var commitsInReverseOrder = Context.Configuration.Ignore.Filter(Context.CurrentBranchCommits);
+        var commitsInReverseOrder = GetCommitsInReverseOrder();
 
         var taggedSemanticVersion = TaggedSemanticVersions.OfBranch;
         if (branchConfiguration.TrackMergeTarget == true)
@@ -120,6 +121,23 @@ internal sealed class MainlineVersionStrategy(
         yield return DetermineBaseVersion(iteration, targetLabel, this.incrementStrategyFinder, Context.Configuration, this.environment, Context.CurrentCommit);
     }
 
+    private IEnumerable<ICommit> GetCommitsInReverseOrder()
+    {
+        // CurrentCommit can precede ignored commits at the tip. Retain those commits for branch transitions,
+        // and preserve the timestamp bound for an explicit historical revision before applying ignore rules.
+        var commitId = options.Value.RepositoryInfo.CommitId;
+        if (commitId.IsNullOrWhiteSpace())
+        {
+            return Context.CurrentBranch.Commits;
+        }
+
+        var requestedCommit = Context.CurrentBranch.Commits
+            .FirstOrDefault(commit => string.Equals(commit.Sha, commitId, StringComparison.OrdinalIgnoreCase));
+        return requestedCommit is null
+            ? Context.CurrentBranchCommits
+            : Context.CurrentBranch.Commits.GetCommitsPriorTo(requestedCommit.When);
+    }
+
     private MainlineIteration CreateIteration(
         ReferenceName branchName, IBranchConfiguration configuration,
         MainlineIteration? parentIteration = null, MainlineCommit? parentCommit = null)
@@ -150,6 +168,7 @@ internal sealed class MainlineVersionStrategy(
             commitsWasBranchedFromLazy: new(() => currentBranch is null ? [] : GetCommitsWasBranchedFrom(currentBranch))
         );
 
+        var ignoreFilters = Context.Configuration.Ignore.ToFilters().ToArray();
         foreach (var item in commitsInReverseOrder)
         {
             if (!traversedCommits.Add(item))
@@ -158,6 +177,12 @@ internal sealed class MainlineVersionStrategy(
             }
 
             ApplyBranchedFromTransition(item, iteration, targetBranch, state);
+
+            // Ignored branch points still define the source configuration of the remaining history.
+            if (ignoreFilters.Any(filter => filter.Exclude(item, out _)))
+            {
+                continue;
+            }
 
             var (commit, stop) = ProcessCommit(item, iteration, targetLabel, state);
             if (stop)

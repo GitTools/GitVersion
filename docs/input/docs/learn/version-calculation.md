@@ -168,6 +168,14 @@ history, and applies matching commit rules. Those rules produce baseline
 operands and increment operators, which are folded into a candidate for the
 shared selection process.
 
+When walking the current branch history, Mainline retains ignored tip commits
+for branch-context discovery. It applies branch-point transitions before
+excluding ignored commits from increment calculation. A historical revision
+found on the current branch limits traversal using its commit timestamp.
+This timestamp bound does not distinguish commits with equal timestamps. An
+unreachable revision retains the fallback to that branch's latest included
+commit. Ignored commits do not contribute increments or tagged version sources.
+
 The rule families distinguish these events on trunk/main and non-trunk
 branches:
 
