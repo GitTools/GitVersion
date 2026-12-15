@@ -115,6 +115,9 @@ GitVersion [path]
     --dynamic-repo-location
                     By default dynamic repositories will be cloned to %tmp%.
                     Use this switch to override
+    --no-partial-clone
+                    With --url, use a full clone and checkout instead of the
+                    default partial clone.
     --no-fetch      Disables 'git fetch' during version calculation. Might cause
                     GitVersion to not calculate your version as expected.
 ```
