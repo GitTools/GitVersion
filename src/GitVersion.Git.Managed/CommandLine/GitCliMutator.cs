@@ -10,8 +10,8 @@ namespace GitVersion.Git;
 internal interface IGitCliMutator
 {
     void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth);
-    void CloneLightweight(string? sourceUrl, string? gitDirectory, AuthenticationInfo auth, DynamicCloneMode mode);
-    void ValidateLightweightHistory(string workingDirectory, DynamicCloneMode mode);
+    void PartialClone(string? sourceUrl, string? gitDirectory, AuthenticationInfo auth, DynamicCloneMode mode);
+    void ValidatePartialCloneHistory(string workingDirectory, DynamicCloneMode mode);
     void Fetch(string workingDirectory, string remote, IEnumerable<string> refSpecs, AuthenticationInfo auth);
     void Checkout(string workingDirectory, string commitOrBranchSpec);
     IReadOnlyList<GitRemoteReference> ListRemoteReferences(string workingDirectory, string remoteName, AuthenticationInfo auth);
@@ -42,7 +42,7 @@ internal sealed class GitCliMutator(ILogger<GitCliMutator> logger, IGitCliExecut
         this.logger.LogInformation("Cloned repository '{SourceUrl}' into '{WorkdirPath}'", sourceUrl, workdirPath);
     }
 
-    public void CloneLightweight(string? sourceUrl, string? gitDirectory, AuthenticationInfo auth, DynamicCloneMode mode)
+    public void PartialClone(string? sourceUrl, string? gitDirectory, AuthenticationInfo auth, DynamicCloneMode mode)
     {
         ArgumentNullException.ThrowIfNull(sourceUrl);
         ArgumentNullException.ThrowIfNull(gitDirectory);
@@ -67,7 +67,7 @@ internal sealed class GitCliMutator(ILogger<GitCliMutator> logger, IGitCliExecut
         retry.Execute(() => Fetch(gitDirectory, "origin", [], auth));
     }
 
-    public void ValidateLightweightHistory(string workingDirectory, DynamicCloneMode mode)
+    public void ValidatePartialCloneHistory(string workingDirectory, DynamicCloneMode mode)
     {
         // --missing=print reports missing objects without requesting them from the promisor remote.
         // The treeless walk deliberately omits --objects, so it only needs commit history.

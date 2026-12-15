@@ -2,7 +2,7 @@ using GitVersion.Extensions;
 
 namespace GitVersion.Git;
 
-internal sealed partial class ManagedGitRepository(ILogger<ManagedGitRepository> logger, IGitCliMutator cliMutator) : IMutatingGitRepository, ILightweightGitRepository
+internal sealed partial class ManagedGitRepository(ILogger<ManagedGitRepository> logger, IGitCliMutator cliMutator) : IMutatingGitRepository
 {
     private readonly ILogger<ManagedGitRepository> logger = logger.NotNull();
 
@@ -11,10 +11,10 @@ internal sealed partial class ManagedGitRepository(ILogger<ManagedGitRepository>
     public void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth) =>
         CliMutator.Clone(sourceUrl, workdirPath, auth);
 
-    public void CloneLightweight(string? sourceUrl, string? gitDirectory, AuthenticationInfo authentication, DynamicCloneMode mode) =>
-        CliMutator.CloneLightweight(sourceUrl, gitDirectory, authentication, mode);
+    void IMutatingGitRepository.PartialClone(string? sourceUrl, string? gitDirectory, AuthenticationInfo authentication, DynamicCloneMode mode) =>
+        CliMutator.PartialClone(sourceUrl, gitDirectory, authentication, mode);
 
-    public void SelectBranchWithoutCheckout(string canonicalName)
+    void IMutatingGitRepository.SelectBranchWithoutCheckout(string canonicalName)
     {
         var otherLocalBranches = Branches.Where(branch => !branch.IsRemote && branch.Name.Canonical != canonicalName)
             .Select(branch => branch.Name.Canonical).ToArray();
@@ -26,7 +26,7 @@ internal sealed partial class ManagedGitRepository(ILogger<ManagedGitRepository>
         Invalidate();
     }
 
-    public void ValidateLightweightHistory(DynamicCloneMode mode) => CliMutator.ValidateLightweightHistory(CliWorkingDirectory, mode);
+    void IMutatingGitRepository.ValidatePartialCloneHistory(DynamicCloneMode mode) => CliMutator.ValidatePartialCloneHistory(CliWorkingDirectory, mode);
 
     public void Checkout(string commitOrBranchSpec)
     {

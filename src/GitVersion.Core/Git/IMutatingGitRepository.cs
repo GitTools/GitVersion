@@ -14,4 +14,16 @@ public interface IMutatingGitRepository : IGitRepository
 
     /// <summary>Clones the repository at <paramref name="sourceUrl"/> into <paramref name="workdirPath"/> using the supplied credentials.</summary>
     void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth);
+
+    private const string PartialCloneNotSupported = "This repository does not support partial clones.";
+
+    // Default bodies keep existing external implementations compatible.
+    internal void PartialClone(string? sourceUrl, string? gitDirectory, AuthenticationInfo authentication, DynamicCloneMode mode) =>
+        throw new NotSupportedException(PartialCloneNotSupported);
+
+    internal void SelectBranchWithoutCheckout(string canonicalName) =>
+        throw new NotSupportedException(PartialCloneNotSupported);
+
+    internal void ValidatePartialCloneHistory(DynamicCloneMode mode) =>
+        throw new NotSupportedException(PartialCloneNotSupported);
 }
