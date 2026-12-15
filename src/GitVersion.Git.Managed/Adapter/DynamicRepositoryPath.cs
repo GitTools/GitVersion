@@ -33,7 +33,7 @@ internal static class DynamicRepositoryPath
         var repositoryName = targetUrl.Split(DirectorySeparators)[^1].Replace(".git", string.Empty);
         repositoryName += mode switch
         {
-            DynamicCloneMode.Blobless => "-lightweight",
+            DynamicCloneMode.Blobless => "-partial-clone",
             DynamicCloneMode.Treeless => "-treeless",
             _ => string.Empty
         };

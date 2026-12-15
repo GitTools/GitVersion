@@ -82,7 +82,7 @@ on checked-out files. Canonical refs outside `refs/heads/*`, such as pull reques
 refs, use the original preparation path.
 
 Each mode has a separate cache. The partial caches use the `-treeless` suffix for
-`tree:0` and `-lightweight` for `blob:none`. The `--no-fetch` option skips updates
+`tree:0` and `-partial-clone` for `blob:none`. The `--no-fetch` option skips updates
 to an existing cache. A fresh clone still downloads history. An environment
 branch override such as `GIT_BRANCH` supplies the branch context for the
 selected commit. Fetching updates remote refs without moving that checkout or
