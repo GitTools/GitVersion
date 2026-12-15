@@ -18,6 +18,49 @@ public class ConfigurationResolverTests : TestBase
     [TearDown]
     public void TearDown() => SysEnv.SetEnvironmentVariable(ConfigurationVersionSelector.EnvironmentVariableName, this.originalVersion);
 
+    [TestCase("v6")]
+    [TestCase("v7")]
+    public void EmptyWorkflowUsesOnlyExplicitBranches(string version)
+    {
+        SysEnv.SetEnvironmentVariable(ConfigurationVersionSelector.EnvironmentVariableName, version);
+        var branches = "branches: { unknown: { regex: '(?<BranchName>.+)' } }";
+        var content = "workflow: ''\n" + (version == "v7" ? $"calculation: {{ {branches} }}" : branches);
+        var resolver = new ConfigurationResolver(new ConfigurationSerializer());
+
+        var configuration = resolver.Resolve(content);
+
+        configuration.Branches.Keys.ShouldBe(["unknown"]);
+        configuration.Branches["unknown"].RegularExpression.ShouldBe("(?<BranchName>.+)");
+    }
+
+    [TestCase("v6", "{}")]
+    [TestCase("v6", "workflow: null")]
+    [TestCase("v6", "workflow: GitFlow/v1")]
+    [TestCase("v7", "{}")]
+    [TestCase("v7", "workflow: null")]
+    [TestCase("v7", "workflow: GitFlow/v1")]
+    public void DefaultWorkflowPreservesGitFlowBranches(string version, string content)
+    {
+        SysEnv.SetEnvironmentVariable(ConfigurationVersionSelector.EnvironmentVariableName, version);
+        var resolver = new ConfigurationResolver(new ConfigurationSerializer());
+
+        var configuration = resolver.Resolve(content);
+
+        configuration.Branches.Keys.ShouldBe(GitFlowConfigurationBuilder.New.Build().Branches.Keys, ignoreOrder: true);
+    }
+
+    [TestCase("workflow: '   '", TestName = "WhitespaceWorkflowIsRejected")]
+    [TestCase("workflow: Unknown/v1", TestName = "UnknownWorkflowIsRejected")]
+    public void InvalidWorkflowReportsThePropertyPath(string content)
+    {
+        var resolver = new ConfigurationResolver(new ConfigurationSerializer());
+
+        var error = Should.Throw<ConfigurationValidationException>(() => resolver.Resolve(content));
+
+        error.Code.ShouldBe("GVCONFIG_WORKFLOW");
+        error.PropertyPath.ShouldBe("workflow");
+    }
+
     [TestCase("GitFlow/v1")]
     [TestCase("GitHubFlow/v1")]
     [TestCase("TrunkBased/preview1")]
