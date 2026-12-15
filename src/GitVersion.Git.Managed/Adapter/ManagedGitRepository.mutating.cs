@@ -11,8 +11,8 @@ internal sealed partial class ManagedGitRepository(ILogger<ManagedGitRepository>
     public void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth) =>
         CliMutator.Clone(sourceUrl, workdirPath, auth);
 
-    void IMutatingGitRepository.PartialClone(string? sourceUrl, string? gitDirectory, AuthenticationInfo authentication, DynamicCloneMode mode) =>
-        CliMutator.PartialClone(sourceUrl, gitDirectory, authentication, mode);
+    void IMutatingGitRepository.Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth, DynamicCloneMode mode) =>
+        CliMutator.Clone(sourceUrl, workdirPath, auth, mode);
 
     void IMutatingGitRepository.SelectBranchWithoutCheckout(string canonicalName)
     {
