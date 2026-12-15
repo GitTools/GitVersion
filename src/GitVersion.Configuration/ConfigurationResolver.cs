@@ -49,9 +49,9 @@ internal sealed class ConfigurationResolver(IConfigurationSerializer serializer)
 
     private static IReadOnlyDictionary<object, object?>? ResolveWorkflow(string? workflow)
     {
-        if (workflow is not null && string.IsNullOrWhiteSpace(workflow))
+        if (workflow is { Length: > 0 } && string.IsNullOrWhiteSpace(workflow))
         {
-            throw new ConfigurationValidationException("GVCONFIG_WORKFLOW", "workflow", "Expected an embedded workflow name or null for default configuration.");
+            throw new ConfigurationValidationException("GVCONFIG_WORKFLOW", "workflow", "Expected an embedded workflow name, an empty string for no workflow, or null for default configuration.");
         }
         try
         {

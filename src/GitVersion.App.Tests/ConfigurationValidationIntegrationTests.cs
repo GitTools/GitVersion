@@ -21,6 +21,7 @@ public class ConfigurationValidationIntegrationTests
     [TestCase("workflow: GitFlow/v1")]
     [TestCase("workflow: GitHubFlow/v1")]
     [TestCase("workflow: TrunkBased/preview1")]
+    [TestCase("workflow: ''")]
     public void ValidDocumentsHaveEmptyStdoutAndNoSideEffects(string text)
     {
         var file = Write(text);
@@ -47,7 +48,7 @@ public class ConfigurationValidationIntegrationTests
     [TestCase("calculation:\n  tag-prefix: '['", "GVCONFIG_REGEX")]
     [TestCase("calculation:\n  next-version: secret-value", "GVCONFIG_VALUE")]
     [TestCase("workflow: secret-value", "GVCONFIG_WORKFLOW")]
-    [TestCase("workflow: ''", "GVCONFIG_WORKFLOW")]
+    [TestCase("workflow: '   '", "GVCONFIG_WORKFLOW")]
     [TestCase("calculation:\n  branches:\n    main:\n      source-branches: [missing]", "GVCONFIG_BRANCH")]
     [TestCase("calculation:\n  branches:\n    main:\n      is-source-branch-for: [missing]", "GVCONFIG_BRANCH")]
     [TestCase("calculation:\n  branches:\n    custom:\n      label: custom", "GVCONFIG_BRANCH")]
@@ -79,6 +80,26 @@ public class ConfigurationValidationIntegrationTests
         result.Output.ShouldNotContain("secret-value");
         result.StandardError.ShouldNotBeNull();
         result.StandardError.ShouldContain("Configuration is invalid.");
+        Snapshot(this.directory.FullName).ShouldBe(before);
+    }
+
+    [TestCase("libgit2")]
+    [TestCase("managed")]
+    public void EmptyWorkflowProducesSuccessfulJsonEnvelope(string backend)
+    {
+        var file = Write("workflow: ''");
+        var before = Snapshot(this.directory.FullName);
+
+        var result = Execute("config validate --config candidate.yml --format json", backend: backend);
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        using var json = JsonDocument.Parse(result.StandardOutput!);
+        var envelope = json.RootElement;
+        envelope.GetProperty("schemaVersion").GetInt32().ShouldBe(1);
+        envelope.GetProperty("valid").GetBoolean().ShouldBeTrue();
+        envelope.GetProperty("configurationVersion").GetString().ShouldBe("v7");
+        envelope.GetProperty("file").GetString().ShouldBe(file);
+        envelope.GetProperty("diagnostics").GetArrayLength().ShouldBe(0);
         Snapshot(this.directory.FullName).ShouldBe(before);
     }
 
@@ -339,8 +360,8 @@ public class ConfigurationValidationIntegrationTests
     private static string[] Snapshot(string root) => [.. Directory.GetFiles(root, "*", SearchOption.AllDirectories)
         .Order(StringComparer.Ordinal).Select(path => path + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))))];
 
-    private ExecutionResults Execute(string command, string version = "v7", string? workingDirectory = null) =>
+    private ExecutionResults Execute(string command, string version = "v7", string? workingDirectory = null, string backend = "managed") =>
         GitVersionHelper.ExecuteIn(workingDirectory ?? this.directory.FullName, " " + command, false,
             new("GITVERSION_CONFIGURATION_VERSION", version), new("GITVERSION_ARGUMENT_PARSER_VERSION", "v7"),
-            new("GITVERSION_GIT_BACKEND", "managed"), new("GITVERSION_USE_V6_ARGUMENT_PARSER", null));
+            new("GITVERSION_GIT_BACKEND", backend), new("GITVERSION_USE_V6_ARGUMENT_PARSER", null));
 }
