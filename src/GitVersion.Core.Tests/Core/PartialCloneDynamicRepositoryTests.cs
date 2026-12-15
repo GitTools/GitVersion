@@ -8,7 +8,7 @@ using LibGit2Sharp;
 namespace GitVersion.Tests;
 
 [TestFixture]
-public class LightweightDynamicRepositoryTests : TestBase
+public class PartialCloneDynamicRepositoryTests : TestBase
 {
     private static readonly AuthenticationInfo Authentication = new();
 
@@ -30,7 +30,7 @@ public class LightweightDynamicRepositoryTests : TestBase
         Git(source.RepositoryPath, "config", "uploadpack.allowFilter", filterSupported.ToString().ToLowerInvariant());
 
         using var caller = new EmptyRepositoryFixture();
-        var full = Calculate(source, caller, "feature/version-test", lightweight: false);
+        var full = Calculate(source, caller, "feature/version-test", partialClone: false);
         var result = Calculate(source, caller, "feature/version-test");
 
         result.Path.ShouldNotBe(full.Path);
@@ -182,8 +182,8 @@ public class LightweightDynamicRepositoryTests : TestBase
         using var caller = new EmptyRepositoryFixture();
         var clone = Path.Combine(caller.RepositoryPath, "partial.git");
 
-        Mutator.CloneLightweight(new Uri(source.RepositoryPath.TrimEnd('/', '\\')).AbsoluteUri, clone, Authentication, DynamicCloneMode.Blobless);
-        Mutator.ValidateLightweightHistory(clone, DynamicCloneMode.Blobless);
+        Mutator.PartialClone(new Uri(source.RepositoryPath.TrimEnd('/', '\\')).AbsoluteUri, clone, Authentication, DynamicCloneMode.Blobless);
+        Mutator.ValidatePartialCloneHistory(clone, DynamicCloneMode.Blobless);
 
         Git(clone, "config", "remote.origin.promisor").ShouldBe("true");
         var missing = Git(clone, "rev-list", "--objects", "--missing=print", "--all");
@@ -208,7 +208,7 @@ public class LightweightDynamicRepositoryTests : TestBase
             .WithIgnoreConfiguration(new IgnoreConfiguration { Paths = { ignoredPath } }).Build();
         using var caller = new EmptyRepositoryFixture();
 
-        var full = Calculate(source, caller, "main", lightweight: false, configuration: configuration);
+        var full = Calculate(source, caller, "main", partialClone: false, configuration: configuration);
         var treeless = Calculate(source, caller, "main");
         var partial = Calculate(source, caller, "main", configuration: configuration);
         var treelessAgain = Calculate(source, caller, "main");
@@ -259,7 +259,7 @@ public class LightweightDynamicRepositoryTests : TestBase
         var mutator = new GitCliMutator(new TestLogger<GitCliMutator>(messages.Add), Executor);
         var clone = Path.Combine(caller.RepositoryPath, "fallback.git");
 
-        mutator.CloneLightweight(new Uri(source.RepositoryPath.TrimEnd('/', '\\')).AbsoluteUri, clone, Authentication, DynamicCloneMode.Blobless);
+        mutator.PartialClone(new Uri(source.RepositoryPath.TrimEnd('/', '\\')).AbsoluteUri, clone, Authentication, DynamicCloneMode.Blobless);
 
         messages.ShouldContain(message => message.Contains("does not support partial-clone filtering", StringComparison.Ordinal));
         Git(clone, "rev-list", "--objects", "--missing=print", "--all").ShouldNotContain("?");
@@ -279,7 +279,7 @@ public class LightweightDynamicRepositoryTests : TestBase
         ]);
         var mutator = new GitCliMutator(NullLogger<GitCliMutator>.Instance, executor);
 
-        mutator.CloneLightweight("https://example.test/repo.git", "unused", Authentication, DynamicCloneMode.Treeless);
+        mutator.PartialClone("https://example.test/repo.git", "unused", Authentication, DynamicCloneMode.Treeless);
 
         executor.Commands.ShouldBe(["clone", "config", "fetch", "fetch"]);
     }
@@ -291,7 +291,7 @@ public class LightweightDynamicRepositoryTests : TestBase
         var mutator = new GitCliMutator(NullLogger<GitCliMutator>.Instance,
             new MissingHistoryExecutor("", 128, $"fatal: The requested URL returned error: {status}"));
 
-        var error = Should.Throw<InvalidOperationException>(() => mutator.CloneLightweight("https://example.test/repo.git", "unused", Authentication, DynamicCloneMode.Treeless));
+        var error = Should.Throw<InvalidOperationException>(() => mutator.PartialClone("https://example.test/repo.git", "unused", Authentication, DynamicCloneMode.Treeless));
 
         error.Message.ShouldStartWith(expected);
     }
@@ -304,7 +304,7 @@ public class LightweightDynamicRepositoryTests : TestBase
         var tree = Git(source.RepositoryPath, "rev-parse", "HEAD^{tree}");
         DeleteLooseObject(source.RepositoryPath, tree);
 
-        var error = Should.Throw<InvalidOperationException>(() => Mutator.ValidateLightweightHistory(source.RepositoryPath, DynamicCloneMode.Blobless));
+        var error = Should.Throw<InvalidOperationException>(() => Mutator.ValidatePartialCloneHistory(source.RepositoryPath, DynamicCloneMode.Blobless));
 
         error.Message.ShouldContain("missing commit or tree objects");
     }
@@ -318,7 +318,7 @@ public class LightweightDynamicRepositoryTests : TestBase
         DeleteLooseObject(source.RepositoryPath, parent);
 
         var error = Should.Throw<InvalidOperationException>(() =>
-            Mutator.ValidateLightweightHistory(source.RepositoryPath, DynamicCloneMode.Treeless));
+            Mutator.ValidatePartialCloneHistory(source.RepositoryPath, DynamicCloneMode.Treeless));
 
         error.Message.ShouldContain("missing commit objects");
         error.Message.ShouldContain("--no-partial-clone");
@@ -330,7 +330,7 @@ public class LightweightDynamicRepositoryTests : TestBase
     {
         var mutator = new GitCliMutator(NullLogger<GitCliMutator>.Instance, new MissingHistoryExecutor(output, exitCode));
 
-        var error = Should.Throw<InvalidOperationException>(() => mutator.ValidateLightweightHistory("unused", DynamicCloneMode.Blobless));
+        var error = Should.Throw<InvalidOperationException>(() => mutator.ValidatePartialCloneHistory("unused", DynamicCloneMode.Blobless));
 
         error.Message.ShouldContain("missing commit or tree objects");
         error.Message.ShouldContain("with --no-partial-clone");
@@ -353,7 +353,7 @@ public class LightweightDynamicRepositoryTests : TestBase
         }
     }
 
-    private static (string Version, string Path, int UncommittedChanges) Calculate(EmptyRepositoryFixture source, EmptyRepositoryFixture caller, string? branch, bool? lightweight = null, bool noFetch = false, string? contextBranch = null, string? commitId = null, IGitVersionConfiguration? configuration = null)
+    private static (string Version, string Path, int UncommittedChanges) Calculate(EmptyRepositoryFixture source, EmptyRepositoryFixture caller, string? branch, bool? partialClone = null, bool noFetch = false, string? contextBranch = null, string? commitId = null, IGitVersionConfiguration? configuration = null)
     {
         var options = Options.Create(new GitVersionOptions
         {
@@ -368,7 +368,7 @@ public class LightweightDynamicRepositoryTests : TestBase
             },
             Settings = { NoCache = true, NoFetch = noFetch }
         });
-        if (lightweight is { } usePartialClone)
+        if (partialClone is { } usePartialClone)
         {
             options.Value.RepositoryInfo.UsePartialClone = usePartialClone;
         }

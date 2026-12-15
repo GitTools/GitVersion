@@ -134,7 +134,7 @@ internal class GitPreparer(
         {
             if (clonePlan.Mode != DynamicCloneMode.Full)
             {
-                LightweightRepository.CloneLightweight(repositoryUrl, gitDirectory, auth, clonePlan.Mode);
+                this.repository.PartialClone(repositoryUrl, gitDirectory, auth, clonePlan.Mode);
             }
             else
             {
@@ -148,10 +148,10 @@ internal class GitPreparer(
         using (this.logger.StartIndentedScope($"Normalizing git directory for branch '{targetBranch}'"))
         {
             // Normalize (download branches) before using the branch
-            // Build-agent fetch restrictions protect the build's checkout. A lightweight
-            // dynamic repository is our own cache and must update unless explicitly disabled.
-            var lightweight = isDynamicRepository && clonePlan.Mode != DynamicCloneMode.Full;
-            var noFetch = this.options.Value.Settings.NoFetch || (!lightweight && this.buildAgent.PreventFetch());
+            // Build-agent fetch restrictions protect the build's checkout. A partial
+            // clone is our own cache and must update unless explicitly disabled.
+            var partialClone = isDynamicRepository && clonePlan.Mode != DynamicCloneMode.Full;
+            var noFetch = this.options.Value.Settings.NoFetch || (!partialClone && this.buildAgent.PreventFetch());
             NormalizeGitDirectory(noFetch, targetBranch, isDynamicRepository, this.configuration.Value.Ignore);
         }
     }
@@ -167,9 +167,9 @@ internal class GitPreparer(
         var authentication = this.options.Value.AuthenticationInfo;
         if (isDynamicRepository && clonePlan.Mode != DynamicCloneMode.Full)
         {
-            var lightweightRemote = EnsureOnlyOneRemoteIsDefined();
-            FetchRemotesIfRequired(lightweightRemote, noFetch, authentication);
-            NormalizeLightweightRepository(lightweightRemote, currentBranchName);
+            var partialCloneRemote = EnsureOnlyOneRemoteIsDefined();
+            FetchRemotesIfRequired(partialCloneRemote, noFetch, authentication);
+            NormalizePartialClone(partialCloneRemote, currentBranchName);
             EnsureFullHistory();
             return;
         }
@@ -214,12 +214,9 @@ internal class GitPreparer(
         EnsureFullHistory();
     }
 
-    private ILightweightGitRepository LightweightRepository => this.repository as ILightweightGitRepository
-        ?? throw new WarningException("The selected Git backend does not support lightweight dynamic repositories.");
-
-    private void NormalizeLightweightRepository(IRemote remote, string? targetBranch)
+    private void NormalizePartialClone(IRemote remote, string? targetBranch)
     {
-        LightweightRepository.ValidateLightweightHistory(clonePlan.Mode);
+        this.repository.ValidatePartialCloneHistory(clonePlan.Mode);
         if (branchResolver.ContextBranch != null)
         {
             return;
@@ -230,12 +227,12 @@ internal class GitPreparer(
         var name = targetBranch.StartsWith(localPrefix, StringComparison.Ordinal) ? targetBranch[localPrefix.Length..] : targetBranch;
         var remoteName = $"refs/remotes/{remote.Name}/{name}";
         var branch = this.repository.Branches[remoteName]
-            ?? throw new WarningException($"The remote branch '{targetBranch}' was not found. Lightweight clones require a branch advertised by the remote.");
+            ?? throw new WarningException($"The remote branch '{targetBranch}' was not found. Partial clones require a branch advertised by the remote.");
         var tip = branch.Tip ?? throw new WarningException($"The remote branch '{targetBranch}' has no commits.");
         var canonicalName = localPrefix + name;
         this.repository.References.Add(canonicalName, tip.Sha, true);
         this.repository.Branches.UpdateTrackedBranch(this.repository.Branches[canonicalName].NotNull(), remoteName);
-        LightweightRepository.SelectBranchWithoutCheckout(canonicalName);
+        this.repository.SelectBranchWithoutCheckout(canonicalName);
     }
 
     private void EnsureFullHistory()
