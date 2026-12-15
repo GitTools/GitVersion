@@ -473,6 +473,7 @@ public class ArgumentParserTests : TestBase
 
     [TestCase("targetDirectoryPath -x logFilePath")]
     [TestCase("--invalid-argument")]
+    [TestCase("--url https://example.test/repo.git --partial-clone")]
     public void UnknownArgumentsShouldThrow(string arguments)
     {
         var exception = Assert.Throws<WarningException>(() => this.argumentParser.ParseArguments(arguments));
@@ -859,6 +860,21 @@ public class ArgumentParserTests : TestBase
     {
         var arguments = this.argumentParser.ParseArguments("--ensure-assembly-info false");
         arguments.EnsureAssemblyInfo.ShouldBe(false);
+    }
+
+    [TestCase("--no-partial-clone")]
+    [TestCase("--no-partial-clone false")]
+    public void NoPartialCloneRequiresUrl(string flag) =>
+        Should.Throw<WarningException>(() => this.argumentParser.ParseArguments(flag))
+            .Message.ShouldContain("requires --url");
+
+    [TestCase("", true)]
+    [TestCase("--no-partial-clone", false)]
+    [TestCase("--no-partial-clone false", true)]
+    public void DynamicCloneDefaultsToPartialUnlessDisabled(string flag, bool expected)
+    {
+        var arguments = this.argumentParser.ParseArguments($"--url https://example.test/repo.git {flag}");
+        arguments.ToOptions().RepositoryInfo.UsePartialClone.ShouldBe(expected);
     }
 
     [Test]

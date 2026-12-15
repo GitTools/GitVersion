@@ -19,6 +19,7 @@ internal class GitPreparer(
     IGitRepositoryInfo repositoryInfo,
     Lazy<GitVersionContext> versionContext,
     BranchResolver branchResolver,
+    DynamicClonePlan clonePlan,
     RepositoryPreparationState preparationState)
     : IGitPreparer
 {
@@ -131,7 +132,7 @@ internal class GitPreparer(
     {
         using (this.logger.StartIndentedScope($"Cloning repository from url '{repositoryUrl}'"))
         {
-            this.retryAction.Execute(() => this.repository.Clone(repositoryUrl, gitDirectory, auth));
+            this.repository.Clone(repositoryUrl, gitDirectory, auth, clonePlan.Mode);
         }
     }
 
@@ -140,7 +141,11 @@ internal class GitPreparer(
         using (this.logger.StartIndentedScope($"Normalizing git directory for branch '{targetBranch}'"))
         {
             // Normalize (download branches) before using the branch
-            NormalizeGitDirectory(this.options.Value.Settings.NoFetch || this.buildAgent.PreventFetch(), targetBranch, isDynamicRepository, this.configuration.Value.Ignore);
+            // Build-agent fetch restrictions protect the build's checkout. A partial
+            // clone is our own cache and must update unless explicitly disabled.
+            var partialClone = isDynamicRepository && clonePlan.Mode != DynamicCloneMode.Full;
+            var noFetch = this.options.Value.Settings.NoFetch || (!partialClone && this.buildAgent.PreventFetch());
+            NormalizeGitDirectory(noFetch, targetBranch, isDynamicRepository, this.configuration.Value.Ignore);
         }
     }
 
@@ -153,6 +158,14 @@ internal class GitPreparer(
     private void NormalizeGitDirectory(bool noFetch, string? currentBranchName, bool isDynamicRepository, IIgnoreConfiguration ignoreConfiguration)
     {
         var authentication = this.options.Value.AuthenticationInfo;
+        if (isDynamicRepository && clonePlan.Mode != DynamicCloneMode.Full)
+        {
+            var partialCloneRemote = EnsureOnlyOneRemoteIsDefined();
+            FetchRemotesIfRequired(partialCloneRemote, noFetch, authentication);
+            NormalizePartialClone(partialCloneRemote, currentBranchName);
+            EnsureFullHistory();
+            return;
+        }
         // Need to ensure the HEAD does not move, this is essentially a BugCheck
         var expectedSha = this.repository.Head.Tip?.Sha;
         var expectedBranchName = this.repository.Head.Name.Canonical;
@@ -192,6 +205,27 @@ internal class GitPreparer(
         EnsureRepositoryHeadDuringNormalisation(nameof(EnsureHeadIsAttachedToBranch), expectedSha);
 
         EnsureFullHistory();
+    }
+
+    private void NormalizePartialClone(IRemote remote, string? targetBranch)
+    {
+        this.repository.ValidatePartialCloneHistory(clonePlan.Mode);
+        if (branchResolver.ContextBranch != null)
+        {
+            return;
+        }
+
+        targetBranch.NotNull();
+        const string localPrefix = "refs/heads/";
+        var name = targetBranch.StartsWith(localPrefix, StringComparison.Ordinal) ? targetBranch[localPrefix.Length..] : targetBranch;
+        var remoteName = $"refs/remotes/{remote.Name}/{name}";
+        var branch = this.repository.Branches[remoteName]
+            ?? throw new WarningException($"The remote branch '{targetBranch}' was not found. Partial clones require a branch advertised by the remote.");
+        var tip = branch.Tip ?? throw new WarningException($"The remote branch '{targetBranch}' has no commits.");
+        var canonicalName = localPrefix + name;
+        this.repository.References.Add(canonicalName, tip.Sha, true);
+        this.repository.Branches.UpdateTrackedBranch(this.repository.Branches[canonicalName].NotNull(), remoteName);
+        this.repository.SelectBranchWithoutCheckout(canonicalName);
     }
 
     private void EnsureFullHistory()

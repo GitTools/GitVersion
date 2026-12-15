@@ -1,4 +1,5 @@
 using GitVersion.Extensions;
+using GitVersion.Helpers;
 
 namespace GitVersion.Git;
 
@@ -9,12 +10,15 @@ namespace GitVersion.Git;
 internal interface IGitCliMutator
 {
     void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth);
+    void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth, DynamicCloneMode mode);
+    void ValidatePartialCloneHistory(string workingDirectory, DynamicCloneMode mode);
     void Fetch(string workingDirectory, string remote, IEnumerable<string> refSpecs, AuthenticationInfo auth);
     void Checkout(string workingDirectory, string commitOrBranchSpec);
     IReadOnlyList<GitRemoteReference> ListRemoteReferences(string workingDirectory, string remoteName, AuthenticationInfo auth);
     void SetConfig(string workingDirectory, string key, string value);
     void AddConfig(string workingDirectory, string key, string value);
     void RemoveRemote(string workingDirectory, string remoteName);
+    void DeleteReference(string workingDirectory, string name);
     void UpdateReference(string workingDirectory, string name, string targetSha);
     void CreateSymbolicReference(string workingDirectory, string name, string targetReferenceName);
 }
@@ -24,19 +28,65 @@ internal sealed class GitCliMutator(ILogger<GitCliMutator> logger, IGitCliExecut
     private readonly ILogger<GitCliMutator> logger = logger.NotNull();
     private readonly IGitCliExecutor executor = executor.NotNull();
 
-    public void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth)
+    public void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth) =>
+        Clone(sourceUrl, workdirPath, auth, DynamicCloneMode.Full);
+
+    public void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth, DynamicCloneMode mode)
     {
         ArgumentNullException.ThrowIfNull(sourceUrl);
         ArgumentNullException.ThrowIfNull(workdirPath);
 
         var arguments = new List<string>();
         AddAuthentication(arguments, sourceUrl, auth);
-        arguments.AddRange(["clone", "--no-checkout", sourceUrl, workdirPath]);
+        if (mode == DynamicCloneMode.Full)
+        {
+            arguments.AddRange(["clone", "--no-checkout", sourceUrl, workdirPath]);
+        }
+        else
+        {
+            var filter = mode == DynamicCloneMode.Treeless ? "--filter=tree:0" : "--filter=blob:none";
+            arguments.AddRange(["clone", "--bare", "--origin", "origin", "--single-branch", filter, "--no-local", "--", sourceUrl, workdirPath]);
+        }
 
-        var result = this.executor.Execute(null, arguments);
-        ThrowOnFailure(result, isNetworkOperation: true);
-        this.logger.LogInformation("Cloned repository '{SourceUrl}' into '{WorkdirPath}'", sourceUrl, workdirPath);
+        var retry = new RetryAction<LockedFileException>();
+        retry.Execute(() =>
+        {
+            var result = this.executor.Execute(null, arguments);
+            ThrowOnFailure(result, isNetworkOperation: true);
+            if (mode != DynamicCloneMode.Full && result.StandardError.Contains("filtering not recognized by server", StringComparison.Ordinal))
+            {
+                this.logger.LogWarning("The remote does not support partial-clone filtering. Downloading full objects without checking out files.");
+            }
+        });
+
+        if (mode == DynamicCloneMode.Full)
+        {
+            this.logger.LogInformation("Cloned repository '{SourceUrl}' into '{WorkdirPath}'", sourceUrl, workdirPath);
+            return;
+        }
+
+        // Retry each setup step without cloning again into the populated directory.
+        retry.Execute(() => SetConfig(workdirPath, "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"));
+        retry.Execute(() => Fetch(workdirPath, "origin", [], auth));
     }
+
+    public void ValidatePartialCloneHistory(string workingDirectory, DynamicCloneMode mode)
+    {
+        // --missing=print reports missing objects without requesting them from the promisor remote.
+        // The treeless walk deliberately omits --objects, so it only needs commit history.
+        string[] arguments = mode == DynamicCloneMode.Treeless
+            ? ["rev-list", "--count", "--missing=print", "--all"]
+            : ["rev-list", "--objects", "--quiet", "--filter=blob:none", "--missing=print", "--all"];
+        var result = this.executor.Execute(workingDirectory, arguments);
+        if (!result.IsSuccess || result.StandardOutput.Split('\n').Any(line => line.StartsWith('?')))
+        {
+            var required = mode == DynamicCloneMode.Treeless ? "commit" : "commit or tree";
+            throw new InvalidOperationException($"The partial clone is missing {required} objects. Allow fetching, or retry with --no-partial-clone.");
+        }
+    }
+
+    public void DeleteReference(string workingDirectory, string name) =>
+        ThrowOnFailure(this.executor.Execute(workingDirectory, ["update-ref", "-d", name]));
 
     public void Fetch(string workingDirectory, string remote, IEnumerable<string> refSpecs, AuthenticationInfo auth)
     {
