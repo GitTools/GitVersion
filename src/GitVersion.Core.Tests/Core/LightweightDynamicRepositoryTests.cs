@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using GitVersion.Configuration;
 using GitVersion.Git;
 using GitVersion.Helpers;
@@ -172,8 +173,7 @@ public class LightweightDynamicRepositoryTests : TestBase
     public void PartialCloneOmitsLargeBlobsAndRetainsTrees()
     {
         using var source = new EmptyRepositoryFixture();
-        var bytes = new byte[2 * 1024 * 1024];
-        new Random(2921).NextBytes(bytes);
+        var bytes = RandomNumberGenerator.GetBytes(2 * 1024 * 1024);
         var path = Path.Combine(source.RepositoryPath, "large.bin");
         File.WriteAllBytes(path, bytes);
         Commands.Stage(source.Repository, path);
@@ -345,7 +345,12 @@ public class LightweightDynamicRepositoryTests : TestBase
 
     private sealed class MissingHistoryExecutor(string output, int exitCode, string error = "") : IGitCliExecutor
     {
-        public GitCliResult Execute(string? workingDirectory, IReadOnlyList<string> arguments) => new(exitCode, output, error);
+        public GitCliResult Execute(string? workingDirectory, IReadOnlyList<string> arguments)
+        {
+            _ = workingDirectory;
+            _ = arguments;
+            return new(exitCode, output, error);
+        }
     }
 
     private static (string Version, string Path, int UncommittedChanges) Calculate(EmptyRepositoryFixture source, EmptyRepositoryFixture caller, string? branch, bool? lightweight = null, bool noFetch = false, string? contextBranch = null, string? commitId = null, IGitVersionConfiguration? configuration = null)
@@ -392,6 +397,7 @@ public class LightweightDynamicRepositoryTests : TestBase
 
         public GitCliResult Execute(string? workingDirectory, IReadOnlyList<string> arguments)
         {
+            _ = workingDirectory;
             Commands.Add(arguments[0]);
             return this.results.Dequeue();
         }
