@@ -18,8 +18,15 @@ public interface IMutatingGitRepository : IGitRepository
     private const string PartialCloneNotSupported = "This repository does not support partial clones.";
 
     // Default bodies keep existing external implementations compatible.
-    internal void PartialClone(string? sourceUrl, string? gitDirectory, AuthenticationInfo authentication, DynamicCloneMode mode) =>
-        throw new NotSupportedException(PartialCloneNotSupported);
+    internal void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth, DynamicCloneMode mode)
+    {
+        if (mode != DynamicCloneMode.Full)
+        {
+            throw new NotSupportedException(PartialCloneNotSupported);
+        }
+
+        Clone(sourceUrl, workdirPath, auth);
+    }
 
     internal void SelectBranchWithoutCheckout(string canonicalName) =>
         throw new NotSupportedException(PartialCloneNotSupported);

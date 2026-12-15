@@ -10,7 +10,7 @@ namespace GitVersion.Git;
 internal interface IGitCliMutator
 {
     void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth);
-    void PartialClone(string? sourceUrl, string? gitDirectory, AuthenticationInfo auth, DynamicCloneMode mode);
+    void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth, DynamicCloneMode mode);
     void ValidatePartialCloneHistory(string workingDirectory, DynamicCloneMode mode);
     void Fetch(string workingDirectory, string remote, IEnumerable<string> refSpecs, AuthenticationInfo auth);
     void Checkout(string workingDirectory, string commitOrBranchSpec);
@@ -28,47 +28,46 @@ internal sealed class GitCliMutator(ILogger<GitCliMutator> logger, IGitCliExecut
     private readonly ILogger<GitCliMutator> logger = logger.NotNull();
     private readonly IGitCliExecutor executor = executor.NotNull();
 
-    public void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth)
+    public void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth) =>
+        Clone(sourceUrl, workdirPath, auth, DynamicCloneMode.Full);
+
+    public void Clone(string? sourceUrl, string? workdirPath, AuthenticationInfo auth, DynamicCloneMode mode)
     {
         ArgumentNullException.ThrowIfNull(sourceUrl);
         ArgumentNullException.ThrowIfNull(workdirPath);
 
         var arguments = new List<string>();
         AddAuthentication(arguments, sourceUrl, auth);
-        arguments.AddRange(["clone", "--no-checkout", sourceUrl, workdirPath]);
+        if (mode == DynamicCloneMode.Full)
+        {
+            arguments.AddRange(["clone", "--no-checkout", sourceUrl, workdirPath]);
+        }
+        else
+        {
+            var filter = mode == DynamicCloneMode.Treeless ? "--filter=tree:0" : "--filter=blob:none";
+            arguments.AddRange(["clone", "--bare", "--origin", "origin", "--single-branch", filter, "--no-local", "--", sourceUrl, workdirPath]);
+        }
 
         var retry = new RetryAction<LockedFileException>();
         retry.Execute(() =>
         {
             var result = this.executor.Execute(null, arguments);
             ThrowOnFailure(result, isNetworkOperation: true);
-        });
-        this.logger.LogInformation("Cloned repository '{SourceUrl}' into '{WorkdirPath}'", sourceUrl, workdirPath);
-    }
-
-    public void PartialClone(string? sourceUrl, string? gitDirectory, AuthenticationInfo auth, DynamicCloneMode mode)
-    {
-        ArgumentNullException.ThrowIfNull(sourceUrl);
-        ArgumentNullException.ThrowIfNull(gitDirectory);
-
-        var arguments = new List<string>();
-        AddAuthentication(arguments, sourceUrl, auth);
-        var filter = mode == DynamicCloneMode.Treeless ? "--filter=tree:0" : "--filter=blob:none";
-        arguments.AddRange(["clone", "--bare", "--origin", "origin", "--single-branch", filter, "--no-local", "--", sourceUrl, gitDirectory]);
-        var retry = new RetryAction<LockedFileException>();
-        retry.Execute(() =>
-        {
-            var result = this.executor.Execute(null, arguments);
-            ThrowOnFailure(result, isNetworkOperation: true);
-            if (result.StandardError.Contains("filtering not recognized by server", StringComparison.Ordinal))
+            if (mode != DynamicCloneMode.Full && result.StandardError.Contains("filtering not recognized by server", StringComparison.Ordinal))
             {
                 this.logger.LogWarning("The remote does not support partial-clone filtering. Downloading full objects without checking out files.");
             }
         });
 
+        if (mode == DynamicCloneMode.Full)
+        {
+            this.logger.LogInformation("Cloned repository '{SourceUrl}' into '{WorkdirPath}'", sourceUrl, workdirPath);
+            return;
+        }
+
         // Retry each setup step without cloning again into the populated directory.
-        retry.Execute(() => SetConfig(gitDirectory, "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"));
-        retry.Execute(() => Fetch(gitDirectory, "origin", [], auth));
+        retry.Execute(() => SetConfig(workdirPath, "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"));
+        retry.Execute(() => Fetch(workdirPath, "origin", [], auth));
     }
 
     public void ValidatePartialCloneHistory(string workingDirectory, DynamicCloneMode mode)
