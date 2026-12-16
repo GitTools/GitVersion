@@ -1,7 +1,9 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
-    <MicrosoftCodeAnalysisVersion>5.12.0</MicrosoftCodeAnalysisVersion>
+    <MicrosoftCodeAnalysisVersion>5.13.0</MicrosoftCodeAnalysisVersion>
+    <!-- SDK 11.0.101 loads the generator with Roslyn 5.12 (CS9057). -->
+    <MicrosoftCodeAnalysisVersion Condition="'$(MSBuildProjectName)' == 'GitVersion.Cli.Generator'">5.12.0</MicrosoftCodeAnalysisVersion>
   </PropertyGroup>
   <ItemGroup>
     <!-- common packages -->
