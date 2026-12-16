@@ -168,6 +168,19 @@ history, and applies matching commit rules. Those rules produce baseline
 operands and increment operators, which are folded into a candidate for the
 shared selection process.
 
+Mainline uses the context's selected history before commit ignore rules are
+applied. This preserves the checkout boundary when a detached HEAD is associated
+with a newer branch tip. A requested revision is resolved against history
+reachable from HEAD, using the same fallback as the reported commit: an
+unresolved revision selects the target branch's tip before ignore rules. Historical
+selection still uses commit timestamps and does not distinguish equal timestamps.
+
+Both the selected history and recursive merge histories retain ignored commits
+for branch-context discovery. Branch-point transitions run before ignore rules.
+Ignored nodes preserve intermediate source configuration for inherited increments,
+but commit rules see only included nodes. Neither ignored commits nor dummy nodes
+at ignored boundaries contribute increments or tagged version sources.
+
 The rule families distinguish these events on trunk/main and non-trunk
 branches:
 

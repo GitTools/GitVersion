@@ -25,7 +25,7 @@ internal record MainlineIteration
 
         var branchConfiguration = Configuration;
 
-        if (branchConfiguration.Increment != IncrementStrategy.Inherit || Commits.FirstOrDefault() is not { } commit)
+        if (branchConfiguration.Increment != IncrementStrategy.Inherit || this.commits.LastOrDefault() is not { } commit)
         {
             return this.effectiveConfiguration = new EffectiveConfiguration(configuration, branchConfiguration);
         }
@@ -46,10 +46,11 @@ internal record MainlineIteration
 
     public int Depth { get; }
 
-    public int NumberOfCommits => this.commits.Count;
+    public int NumberOfCommits => Commits.Count;
 
-    public IReadOnlyCollection<MainlineCommit> Commits => this.commits;
+    public IReadOnlyCollection<MainlineCommit> Commits => this.includedCommits;
     private readonly Stack<MainlineCommit> commits = new();
+    private readonly Stack<MainlineCommit> includedCommits = new();
 
     private readonly Dictionary<ICommit, MainlineCommit> commitLookup = [];
 
@@ -65,12 +66,16 @@ internal record MainlineIteration
     }
 
     public MainlineCommit CreateCommit(
-        ICommit? value, ReferenceName branchName, IBranchConfiguration configuration)
+        ICommit? value, ReferenceName branchName, IBranchConfiguration configuration, bool isIgnored = false)
     {
         var commit = this.commits.Count != 0
-            ? this.commits.Peek().Append(value, branchName, configuration)
-            : new MainlineCommit(this, value, branchName, configuration);
+            ? this.commits.Peek().Append(value, branchName, configuration, isIgnored)
+            : new MainlineCommit(this, value, branchName, configuration, isIgnored);
         this.commits.Push(commit);
+        if (!isIgnored)
+        {
+            this.includedCommits.Push(commit);
+        }
 
         if (value is not null)
         {

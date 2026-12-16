@@ -10,8 +10,12 @@ namespace GitVersion.VersionCalculation.Mainline;
     "HasSuccessor = {" + nameof(HasSuccessor) + "}, HasPredecessor = {" + nameof(HasPredecessor) + "}, " +
     "HasChildIteration = {" + nameof(HasChildIteration) + "}, Message = {" + nameof(Message) + @"} \}"
 )]
-internal record MainlineCommit(MainlineIteration Iteration, ICommit? value, ReferenceName BranchName, IBranchConfiguration Configuration)
+internal record MainlineCommit(MainlineIteration Iteration, ICommit? value, ReferenceName BranchName, IBranchConfiguration Configuration, bool IsIgnored = false)
 {
+    // Ignored nodes retain configuration ancestry, but are invisible to increment rules and
+    // their predecessor/successor checks. They cannot become tagged or numeric version sources.
+    public bool IsIgnored { get; } = IsIgnored;
+
     public bool IsPredecessorTheLastCommitOnTrunk(IGitVersionConfiguration configuration)
         => !GetEffectiveConfiguration(configuration).IsMainBranch && Predecessor?.GetEffectiveConfiguration(configuration).IsMainBranch == true;
 
@@ -25,11 +29,35 @@ internal record MainlineCommit(MainlineIteration Iteration, ICommit? value, Refe
 
     public bool HasSuccessor => Successor is not null;
 
-    public MainlineCommit? Successor { get; private set; }
+    public MainlineCommit? Successor
+    {
+        get
+        {
+            var next = this.successor;
+            while (next is { IsIgnored: true })
+            {
+                next = next.successor;
+            }
+            return next;
+        }
+    }
+    private MainlineCommit? successor;
 
     public bool HasPredecessor => Predecessor is not null;
 
-    public MainlineCommit? Predecessor { get; private set; }
+    public MainlineCommit? Predecessor
+    {
+        get
+        {
+            var previous = this.predecessor;
+            while (previous is { IsIgnored: true })
+            {
+                previous = previous.predecessor;
+            }
+            return previous;
+        }
+    }
+    private MainlineCommit? predecessor;
 
     public ICommit Value => IsDummy ? (Successor?.Value)! : value!;
 
@@ -66,7 +94,7 @@ internal record MainlineCommit(MainlineIteration Iteration, ICommit? value, Refe
         var branchConfiguration = Configuration;
 
         var last = Configuration;
-        for (var i = this; i is not null; i = i.Predecessor)
+        for (var i = this; i is not null; i = i.predecessor)
         {
             if (branchConfiguration.Increment != IncrementStrategy.Inherit)
             {
@@ -112,16 +140,16 @@ internal record MainlineCommit(MainlineIteration Iteration, ICommit? value, Refe
     public void AddChildIteration(MainlineIteration iteration) => ChildIteration = iteration.NotNull();
 
     public MainlineCommit Append(
-        ICommit? referenceValue, ReferenceName branchName, IBranchConfiguration configuration)
+        ICommit? referenceValue, ReferenceName branchName, IBranchConfiguration configuration, bool isIgnored = false)
     {
-        if (HasPredecessor)
+        if (this.predecessor is not null)
         {
             throw new InvalidOperationException();
         }
 
-        MainlineCommit commit = new(Iteration, referenceValue, branchName, configuration);
-        Predecessor = commit;
-        commit.Successor = this;
+        MainlineCommit commit = new(Iteration, referenceValue, branchName, configuration, isIgnored);
+        this.predecessor = commit;
+        commit.successor = this;
 
         return commit;
     }

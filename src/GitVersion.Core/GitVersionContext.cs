@@ -33,6 +33,9 @@ public class GitVersionContext(
     /// <summary>Gets the commit being versioned.</summary>
     public ICommit CurrentCommit { get; } = currentCommit.NotNull();
 
+    internal IEnumerable<ICommit> CurrentBranchCommitsBeforeIgnore { get; init; }
+        = currentBranch.Commits.GetCommitsPriorTo(currentCommit.When);
+
     /// <summary>Gets a value indicating whether the current commit has an exact-match version tag.</summary>
     public bool IsCurrentCommitTagged { get; } = isCurrentCommitTagged;
 
