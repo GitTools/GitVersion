@@ -143,7 +143,12 @@ internal sealed class ConfigurationWizard
     private void EditValue(WizardField field, string[] path)
     {
         var type = Nullable.GetUnderlyingType(field.Type) ?? field.Type;
-        var options = type.IsEnum ? Enum.GetNames(type) : type == typeof(bool) ? ["true", "false"] : new[] { "Enter value" };
+        string[] options = type switch
+        {
+            { IsEnum: true } => Enum.GetNames(type),
+            _ when type == typeof(bool) => ["true", "false"],
+            _ => ["Enter value"]
+        };
         if ((field.Type == typeof(string) || Nullable.GetUnderlyingType(field.Type) != null) && path[^2] != "merge-message-formats")
         {
             options = [.. options, "Set null"];
@@ -162,29 +167,50 @@ internal sealed class ConfigurationWizard
                     Remove(this.changes, path);
                     return;
                 case "Enter value":
-                    var sequence = type.IsArray || type == typeof(HashSet<string>);
-                    var input = this.ui.Input(type.IsArray ? "Strategy list, e.g. [Fallback, TaggedCommit]"
-                        : sequence ? "YAML list, e.g. [first, second] or []" : "Value");
-                    if (input is null)
+                    if (TryEnterValue(type, path))
                     {
                         return;
-                    }
-                    try
-                    {
-                        object value = sequence ? ParseList(input)
-                            : type == typeof(int) ? int.Parse(input, CultureInfo.InvariantCulture) : input;
-                        Set(path, value);
-                        return;
-                    }
-                    catch (Exception ex) when (ex is FormatException or OverflowException or YamlException or ArgumentException)
-                    {
-                        this.ui.Show(ex.Message);
                     }
                     break;
+                case "Set null":
+                    Set(path, null);
+                    return;
                 default:
-                    Set(path, selected == "Set null" ? null : type == typeof(bool) ? bool.Parse(selected) : selected);
+                    Set(path, type == typeof(bool) ? bool.Parse(selected) : selected);
                     return;
             }
+        }
+    }
+
+    private bool TryEnterValue(Type type, string[] path)
+    {
+        var prompt = type switch
+        {
+            { IsArray: true } => "Strategy list, e.g. [Fallback, TaggedCommit]",
+            _ when type == typeof(HashSet<string>) => "YAML list, e.g. [first, second] or []",
+            _ => "Value"
+        };
+        var input = this.ui.Input(prompt);
+        if (input is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            object value = type switch
+            {
+                _ when type.IsArray || type == typeof(HashSet<string>) => ParseList(input),
+                _ when type == typeof(int) => int.Parse(input, CultureInfo.InvariantCulture),
+                _ => input
+            };
+            Set(path, value);
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException or YamlException or ArgumentException)
+        {
+            this.ui.Show(ex.Message);
+            return false;
         }
     }
 
@@ -201,10 +227,14 @@ internal sealed class ConfigurationWizard
     private static IEnumerable<string> Keys(Map root, string[] path) =>
         (Lookup(root, path) as Map)?.Keys.Cast<string>() ?? [];
 
-    private static string Display(Map root, string[] path) =>
-        Lookup(root, path[..^1]) is Map parent && parent.TryGetValue(path[^1], out var value)
-            ? value is null ? "null" : ConfigurationSerializer.SerializeLegacy(value).TrimEnd()
-            : "(unset)";
+    private static string Display(Map root, string[] path)
+    {
+        if (Lookup(root, path[..^1]) is not Map parent || !parent.TryGetValue(path[^1], out var value))
+        {
+            return "(unset)";
+        }
+        return value is null ? "null" : ConfigurationSerializer.SerializeLegacy(value).TrimEnd();
+    }
 
     private void Set(string[] path, object? value)
     {

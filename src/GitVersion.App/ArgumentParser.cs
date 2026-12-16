@@ -87,21 +87,7 @@ internal class ArgumentParser(
 
         if (parseResult.CommandResult.Command == options.Init)
         {
-            var unsupported = rootCommand.Options.Except(options.Init.Options).Where(option => option != options.TelemetryOptOut)
-                .FirstOrDefault(option => parseResult.GetResult(option) is { Implicit: false });
-            if (unsupported is not null)
-            {
-                throw new WarningException($"Option '{unsupported.Name}' cannot be used with 'config init'.");
-            }
-            var output = parseResult.GetValue(options.MigrationOutputFile);
-            var force = parseResult.GetValue(options.Force);
-            var workflow = parseResult.GetValue(options.Workflow);
-            if (force && (output is null || workflow is null))
-            {
-                throw new WarningException("--force requires --workflow and --output.");
-            }
-            var directory = parseResult.GetValue(options.TargetPath) ?? parseResult.GetValue(options.Path) ?? SysEnv.CurrentDirectory;
-            return new Arguments { Init = new(workflow, output, force, directory) };
+            return MapInitValues(parseResult, options, rootCommand);
         }
 
         if (parseResult.CommandResult.Command == options.Validate)
@@ -131,6 +117,25 @@ internal class ArgumentParser(
             var option = rootCommand.Options.SingleOfType<T>();
             return parseResult.GetResult(option) is { Implicit: false };
         }
+    }
+
+    private static Arguments MapInitValues(ParseResult parseResult, CommandOptions options, RootCommand rootCommand)
+    {
+        var unsupported = rootCommand.Options.Except(options.Init.Options).Where(option => option != options.TelemetryOptOut)
+            .FirstOrDefault(option => parseResult.GetResult(option) is { Implicit: false });
+        if (unsupported is not null)
+        {
+            throw new WarningException($"Option '{unsupported.Name}' cannot be used with 'config init'.");
+        }
+        var output = parseResult.GetValue(options.MigrationOutputFile);
+        var force = parseResult.GetValue(options.Force);
+        var workflow = parseResult.GetValue(options.Workflow);
+        if (force && (output is null || workflow is null))
+        {
+            throw new WarningException("--force requires --workflow and --output.");
+        }
+        var directory = parseResult.GetValue(options.TargetPath) ?? parseResult.GetValue(options.Path) ?? SysEnv.CurrentDirectory;
+        return new Arguments { Init = new(workflow, output, force, directory) };
     }
 
     /// <summary>Maps configuration validation arguments, allowing the telemetry opt-out alongside validation options.</summary>

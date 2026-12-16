@@ -31,7 +31,7 @@ internal static class ConfigurationStarter
     {
         try
         {
-            return Configure(resolver, destinations, ui);
+            return new Session(resolver, destinations, ui).Configure();
         }
         catch (OperationCanceledException)
         {
@@ -39,42 +39,60 @@ internal static class ConfigurationStarter
         }
     }
 
-    private static Candidate? Configure(ConfigurationResolver resolver, List<string> destinations, WizardPrompts ui)
+    private sealed class Session(ConfigurationResolver resolver, List<string> destinations, WizardPrompts ui)
     {
-        var modes = new List<string> { "Quick", "Guided", "Advanced" };
-        var workflows = Workflows.ToList();
-        var drafts = new Dictionary<(string, string), ConfigurationWizard>();
-        while (true)
+        private readonly Dictionary<(string Mode, string Workflow), ConfigurationWizard> drafts = [];
+        private readonly List<string> workflows = [.. Workflows];
+
+        internal Candidate Configure()
         {
-            var mode = Choose("How would you like to set up GitVersion?", modes);
+            var modes = new List<string> { "Quick", "Guided", "Advanced" };
             while (true)
             {
-                var workflow = Choose("Which workflow fits your team?", workflows, "Back");
-                if (workflow == "Back")
+                var mode = Choose("How would you like to set up GitVersion?", modes);
+                if (SelectWorkflow(mode) is { } result)
                 {
-                    break;
-                }
-
-                if (!drafts.TryGetValue((mode, workflow), out var draft))
-                {
-                    draft = new ConfigurationWizard(workflow, resolver, ui);
-                    drafts.Add((mode, workflow), draft);
-                }
-                while (draft.Edit(mode) is { } yaml)
-                {
-                    if (Review(yaml) is { } result)
-                    {
-                        return result;
-                    }
-                    if (mode == "Quick")
-                    {
-                        break;
-                    }
+                    return result;
                 }
             }
         }
 
-        Candidate? Review(string yaml)
+        private Candidate? SelectWorkflow(string mode)
+        {
+            while (true)
+            {
+                var workflow = Choose("Which workflow fits your team?", this.workflows, "Back");
+                if (workflow == "Back")
+                {
+                    return null;
+                }
+
+                if (!this.drafts.TryGetValue((mode, workflow), out var draft))
+                {
+                    draft = new ConfigurationWizard(workflow, resolver, ui);
+                    this.drafts.Add((mode, workflow), draft);
+                }
+                if (EditDraft(mode, draft) is { } result)
+                {
+                    return result;
+                }
+            }
+        }
+
+        private Candidate? EditDraft(string mode, ConfigurationWizard draft)
+        {
+            while (draft.Edit(mode) is { } yaml)
+            {
+                var result = Review(yaml);
+                if (result != null || mode == "Quick")
+                {
+                    return result;
+                }
+            }
+            return null;
+        }
+
+        private Candidate? Review(string yaml)
         {
             while (true)
             {
@@ -91,7 +109,7 @@ internal static class ConfigurationStarter
             }
         }
 
-        string Choose(string title, List<string> choices, params string[] navigation)
+        private string Choose(string title, List<string> choices, params string[] navigation)
         {
             var selected = ui.Ask(title, [.. choices, .. navigation]);
             if (choices.Remove(selected))

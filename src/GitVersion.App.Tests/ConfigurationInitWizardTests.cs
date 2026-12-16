@@ -10,82 +10,87 @@ public class ConfigurationInitWizardTests
     public void AdvancedCanWriteEveryPublishedSetting()
     {
         using var schema = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "GitVersion.configuration.json")));
-        Visit(schema.RootElement, []);
+        Visit(schema.RootElement, schema.RootElement, []);
+    }
 
-        void Visit(JsonElement node, List<string> path)
+    private static void Visit(JsonElement root, JsonElement node, List<string> path)
+    {
+        if (node.TryGetProperty("$ref", out var reference))
         {
-            if (node.TryGetProperty("$ref", out var reference))
+            node = root.GetProperty("$defs").GetProperty(reference.GetString()!.Split('/')[^1]);
+        }
+        if (node.TryGetProperty("properties", out var properties))
+        {
+            foreach (var property in properties.EnumerateObject())
             {
-                node = schema.RootElement.GetProperty("$defs").GetProperty(reference.GetString()!.Split('/')[^1]);
-            }
-            if (node.TryGetProperty("properties", out var properties))
-            {
-                foreach (var property in properties.EnumerateObject())
+                if (path.Count == 0 && property.Name == "workflow")
                 {
-                    if (path.Count == 0 && property.Name == "workflow")
-                    {
-                        continue;
-                    }
-                    Visit(property.Value, [.. path, property.Name]);
+                    continue;
                 }
-                return;
+                Visit(root, property.Value, [.. path, property.Name]);
             }
-            if (node.TryGetProperty("additionalProperties", out var entry) && entry.ValueKind == JsonValueKind.Object)
-            {
-                Visit(entry, [.. path, path[^1] == "branches" ? "main" : "my.format"]);
-                return;
-            }
-
-            var steps = new List<string> { "Advanced", "GitHubFlow/v1" };
-            foreach (var name in path)
-            {
-                if (name == "my.format")
-                {
-                    steps.Add("Add entry");
-                }
-                steps.Add(name == "main" ? "Edit main" : name);
-            }
-
-            steps.AddRange(Example(node, path[^1]));
-            steps.AddRange(Enumerable.Repeat("Back", path.Count - 1));
-            steps.AddRange(["Continue", "GitVersion.yml", "Create"]);
-
-            var messages = new List<string>();
-            var result = Run(messages, [.. steps]);
-            messages.ShouldContain(text => text.Contains("Inherited:", StringComparison.Ordinal), string.Join(".", path));
-            object? value = new ConfigurationSerializer().Deserialize<Dictionary<object, object?>>(result!.Yaml);
-            foreach (var name in path)
-            {
-                value = ((Dictionary<object, object?>)value!)[name];
-            }
-            value.ShouldNotBeNull(string.Join(".", path));
+            return;
+        }
+        if (node.TryGetProperty("additionalProperties", out var entry) && entry.ValueKind == JsonValueKind.Object)
+        {
+            Visit(root, entry, [.. path, path[^1] == "branches" ? "main" : "my.format"]);
+            return;
         }
 
-        static string[] Example(JsonElement node, string name)
-        {
-            if (node.TryGetProperty("enum", out var choices))
-            {
-                return [choices.EnumerateArray().First(item => item.ValueKind == JsonValueKind.String).GetString()!];
-            }
+        AssertSettingRoundTrips(node, path);
+    }
 
-            var types = node.GetProperty("type");
-            var type = types.ValueKind == JsonValueKind.Array
-                ? types.EnumerateArray().First(item => item.GetString() != "null").GetString()
-                : types.GetString();
-            return type switch
+    private static void AssertSettingRoundTrips(JsonElement node, List<string> path)
+    {
+        var steps = new List<string> { "Advanced", "GitHubFlow/v1" };
+        foreach (var name in path)
+        {
+            if (name == "my.format")
             {
-                "boolean" => ["false"],
-                "integer" => ["Enter value", "42"],
-                "array" => ["Enter value", name == "strategies" ? "[Fallback]" : "[]"],
-                "string" => ["Enter value", name switch
-                {
-                    "commits-before" => "2026-01-01T00:00:00Z",
-                    "next-version" => "2.0.0",
-                    _ => "sample"
-                }],
-                _ => throw new InvalidOperationException(name)
-            };
+                steps.Add("Add entry");
+            }
+            steps.Add(name == "main" ? "Edit main" : name);
         }
+
+        steps.AddRange(Example(node, path[^1]));
+        steps.AddRange(Enumerable.Repeat("Back", path.Count - 1));
+        steps.AddRange(["Continue", "GitVersion.yml", "Create"]);
+
+        var messages = new List<string>();
+        var result = Run(messages, [.. steps]);
+        messages.ShouldContain(text => text.Contains("Inherited:", StringComparison.Ordinal), string.Join(".", path));
+        object? value = new ConfigurationSerializer().Deserialize<Dictionary<object, object?>>(result!.Yaml);
+        foreach (var name in path)
+        {
+            value = ((Dictionary<object, object?>)value!)[name];
+        }
+        value.ShouldNotBeNull(string.Join(".", path));
+    }
+
+    private static string[] Example(JsonElement node, string name)
+    {
+        if (node.TryGetProperty("enum", out var choices))
+        {
+            return [choices.EnumerateArray().First(item => item.ValueKind == JsonValueKind.String).GetString()!];
+        }
+
+        var types = node.GetProperty("type");
+        var type = types.ValueKind == JsonValueKind.Array
+            ? types.EnumerateArray().First(item => item.GetString() != "null").GetString()
+            : types.GetString();
+        return type switch
+        {
+            "boolean" => ["false"],
+            "integer" => ["Enter value", "42"],
+            "array" => ["Enter value", name == "strategies" ? "[Fallback]" : "[]"],
+            "string" => ["Enter value", name switch
+            {
+                "commits-before" => "2026-01-01T00:00:00Z",
+                "next-version" => "2.0.0",
+                _ => "sample"
+            }],
+            _ => throw new InvalidOperationException(name)
+        };
     }
 
     [Test]
