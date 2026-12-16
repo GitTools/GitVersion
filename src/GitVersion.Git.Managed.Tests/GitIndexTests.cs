@@ -54,6 +54,22 @@ public class GitIndexTests
         index.Entries.Single(entry => entry.Path == "sub/b.txt").IsExecutable.ShouldBeFalse();
     }
 
+    [TestCase("a€.txt", "b.txt")] // Git strips more bytes than the previous path has UTF-16 code units.
+    [TestCase("α.txt", "β.txt")] // The shared prefix is just the first byte of a UTF-8 character.
+    public void Version4ReconstructsPathsBeforeDecodingUtf8(string first, string second)
+    {
+        using var repository = new GitTestRepository();
+        repository.WriteFile(first, "one\n");
+        repository.WriteFile(second, "two\n");
+        repository.Run("add", "--all");
+        repository.Run("update-index", "--index-version=4");
+
+        var index = GitIndex.Read(Path.Combine(repository.GitDirectory, "index"));
+
+        index.Version.ShouldBe(4);
+        index.Entries.Select(entry => entry.Path).ShouldBe([first, second]);
+    }
+
     [Test]
     public void ReadsStatDataUsedForCleanDetection()
     {
