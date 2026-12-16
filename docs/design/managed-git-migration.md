@@ -6,8 +6,8 @@ The established CLI and experimental CLI now use the managed backend exclusively
 Both LibGit2Sharp runtime adapter projects and the shipped dependency are removed.
 Integration tests use LibGit2Sharp to arrange repositories and open the managed backend
 for version calculation. Managed repository contract tests also use Git CLI output
-as an independent oracle. The ordered revision-walk tests retain recorded expectations
-captured from LibGit2Sharp 0.32.0.
+as an independent oracle. Revision-walk tests compare commit ordering and merge bases
+directly with LibGit2Sharp on the same repositories.
 Ordinary package verification rejects native Git payloads before single-file bundling
 and checks Tool/RID/MSBuild nupkgs for native entries or LibGit2Sharp dependencies.
 
