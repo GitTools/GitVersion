@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 
 namespace GitVersion.Git;
 
@@ -98,20 +99,19 @@ internal sealed class GitIndex
         var entryCount = BinaryPrimitives.ReadInt32BigEndian(data[8..12]);
         var entries = new List<GitIndexEntry>(entryCount);
         var offset = HeaderLength;
-        var previousPath = "";
+        var pathBytes = new List<byte>();
 
         for (var i = 0; i < entryCount; i++)
         {
-            (var entry, offset) = ReadEntry(data, offset, version, previousPath);
+            (var entry, offset) = ReadEntry(data, offset, version, pathBytes);
             entries.Add(entry);
-            previousPath = entry.Path;
         }
 
         // Extensions and the trailing checksum are not needed and are skipped.
         return new(version, entries);
     }
 
-    private static (GitIndexEntry Entry, int Offset) ReadEntry(ReadOnlySpan<byte> data, int offset, int version, string previousPath)
+    private static (GitIndexEntry Entry, int Offset) ReadEntry(ReadOnlySpan<byte> data, int offset, int version, List<byte> pathBytes)
     {
         var entryStart = offset;
         var fixedPart = data.Slice(offset, EntryFixedLength);
@@ -162,11 +162,13 @@ internal sealed class GitIndex
         }
         else
         {
-            // Version 4 prefix-compresses the path against the previous entry's path.
+            // Git counts bytes when stripping the previous path. The shared prefix can
+            // end inside a UTF-8 character, so decode only after appending the suffix.
             (var stripCount, offset) = ReadVariableWidthInt(data, offset);
             var suffixEnd = data[offset..].IndexOf((byte)0);
-            var suffix = Encoding.UTF8.GetString(data.Slice(offset, suffixEnd));
-            path = previousPath[..(previousPath.Length - stripCount)] + suffix;
+            pathBytes.RemoveRange(pathBytes.Count - stripCount, stripCount);
+            pathBytes.AddRange(data.Slice(offset, suffixEnd));
+            path = Encoding.UTF8.GetString(CollectionsMarshal.AsSpan(pathBytes));
             offset += suffixEnd + 1;
         }
 
