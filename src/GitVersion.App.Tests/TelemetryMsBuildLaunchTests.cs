@@ -24,8 +24,12 @@ public class TelemetryMsBuildLaunchTests
             var script = Path.Combine(root, windows ? "capture.cmd" : "capture.sh");
             var output = Path.Combine(root, "environment.txt");
             await File.WriteAllTextAsync(script, windows
-                ? "@echo off\r\n>\"%TELEMETRY_TEST_OUTPUT%\" echo %GITVERSION_INTERNAL_CALLER%:%DO_NOT_TRACK%:%TELEMETRY_TEST_INHERITED%\r\n"
-                : "#!/bin/sh\nprintf '%s:%s:%s' \"$GITVERSION_INTERNAL_CALLER\" \"$DO_NOT_TRACK\" \"$TELEMETRY_TEST_INHERITED\" > \"$TELEMETRY_TEST_OUTPUT\"\n");
+                ? "@echo off\r\n>\"%TELEMETRY_TEST_OUTPUT%\" echo %GITVERSION_INTERNAL_CALLER%:%DO_NOT_TRACK%:%TELEMETRY_TEST_INHERITED%\r\n" +
+                  ":scan\r\nif \"%~1\"==\"\" exit /b 0\r\nif \"%~1\"==\"--output-file\" goto write\r\nshift\r\ngoto scan\r\n" +
+                  ":write\r\nif not \"%~2\"==\"\" >\"%~2\" echo {}\r\n"
+                : "#!/bin/sh\nprintf '%s:%s:%s' \"$GITVERSION_INTERNAL_CALLER\" \"$DO_NOT_TRACK\" \"$TELEMETRY_TEST_INHERITED\" > \"$TELEMETRY_TEST_OUTPUT\"\n" +
+                  "while [ \"$#\" -gt 0 ] && [ \"$1\" != --output-file ]; do shift; done\n" +
+                  "if [ -n \"$2\" ]; then echo '{}' > \"$2\"; fi\n");
             var target = Path.Combine(repositoryRoot, "src/GitVersion.MsBuild/msbuild/tools/GitVersion.MsBuild.targets");
             // Exec already uses cmd.exe on Windows; nesting cmd /c breaks the quoted script and argument paths.
             var command = (windows ? string.Empty : "sh ") + "\"" + script + "\"";
