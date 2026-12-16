@@ -86,7 +86,7 @@ public static class GitVersionCalculator
 
     private sealed class DisabledGitCli : IGitCliExecutor
     {
-        GitCliResult IGitCliExecutor.Execute(string? workingDirectory, IReadOnlyList<string> arguments) =>
+        GitCliResult IGitCliExecutor.Execute(string? workingDirectory, IReadOnlyList<string> arguments) => // NOSONAR S2325, S1172: IGitCliExecutor requires an instance method and both parameters.
             throw new InvalidOperationException("Local calculation cannot invoke the Git CLI.");
     }
 }

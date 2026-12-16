@@ -47,8 +47,14 @@ clone, fetch, update refs, write a cache, change build numbers or edit files.
 Prepare the checkout before calling it. Missing history can affect the version
 or cause calculation to fail.
 
-To compare results, run the CLI from the repository root with
-`--no-normalize --no-fetch --no-cache` and no CI branch overrides. From a
-subdirectory, the CLI can pick up a different configuration file.
+To compare the explicit configuration example with the CLI, run this command
+from the repository root without CI branch overrides.
+
+```shell
+gitversion --config config/version.yml --no-normalize --no-fetch --no-cache
+```
+
+If you omitted `configPath` in C#, omit `--config config/version.yml` too.
+Run from the root so the CLI discovers the same configuration file.
 
 <a href="/api" class="btn btn-primary">Explore the GitVersion.Core library API</a>
