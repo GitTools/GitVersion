@@ -182,6 +182,8 @@ jobs:
       id-token: write
       attestations: write
       issues: write
+      # GitReleaseManager reads milestone PRs as well as issues.
+      pull-requests: read
     env:
       GITHUB_TOKEN: ${{ github.token }}
       CAN_PUBLISH: ${{ github.event_name == 'repository_dispatch' }}
