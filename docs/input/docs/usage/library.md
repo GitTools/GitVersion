@@ -47,7 +47,8 @@ clone, fetch, update refs, write a cache, change build numbers or edit files.
 Prepare the checkout before calling it. Missing history can affect the version
 or cause calculation to fail.
 
-For equivalent local CLI behavior, use `--no-normalize --no-fetch --no-cache`
-without CI branch overrides.
+To compare results, run the CLI from the repository root with
+`--no-normalize --no-fetch --no-cache` and no CI branch overrides. From a
+subdirectory, the CLI can pick up a different configuration file.
 
 <a href="/api" class="btn btn-primary">Explore the GitVersion.Core library API</a>

@@ -100,7 +100,9 @@ public class GitVersionCalculatorTests
         using var fixture = new EmptyRepositoryFixture();
         fixture.MakeATaggedCommit("1.2.3");
         var config = Path.Combine(fixture.RepositoryPath, "custom.yml");
-        Should.Throw<FileNotFoundException>(() => GitVersionCalculator.Calculate(fixture.RepositoryPath, config));
+        File.WriteAllText(Path.Combine(fixture.RepositoryPath, "GitVersion.yml"), "workflow: GitFlow/v1");
+        var missing = Should.Throw<FileNotFoundException>(() => GitVersionCalculator.Calculate(fixture.RepositoryPath, config));
+        missing.FileName.ShouldBe(config);
         File.WriteAllText(config, "invalid-setting: true");
         Should.Throw<GitVersionException>(() => GitVersionCalculator.Calculate(fixture.RepositoryPath, config));
         AssertReleased(config);

@@ -130,6 +130,17 @@ internal sealed partial class ManagedGitRepository
         }
     }
 
+    internal static string TrimDirectorySeparators(string path)
+    {
+        var rootLength = SysPath.GetPathRoot(path.AsSpan()).Length;
+        var end = path.Length;
+        while (end > rootLength && SysPath.EndsInDirectorySeparator(path.AsSpan(0, end)))
+        {
+            end--;
+        }
+        return path[..end];
+    }
+
     private static GitRepositoryLayout CreateLayout(string? gitDirectory)
     {
         if (gitDirectory.IsNullOrWhiteSpace())
@@ -137,7 +148,7 @@ internal sealed partial class ManagedGitRepository
             throw new InvalidOperationException("Cannot find the .git directory");
         }
 
-        var path = gitDirectory.TrimEnd('/', '\\');
+        var path = TrimDirectorySeparators(gitDirectory);
 
         if (!Directory.Exists(path))
         {

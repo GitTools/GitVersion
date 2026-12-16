@@ -21,6 +21,11 @@ internal class ConfigurationProvider(
     public IGitVersionConfiguration Provide(IReadOnlyDictionary<object, object?>? overrideConfiguration = null)
     {
         var gitVersionOptions = this.options.Value;
+        if (gitVersionOptions.ConfigurationInfo.RequiredConfigurationFile is { } requiredFile)
+        {
+            return resolver.Resolve(this.fileSystem.File.ReadAllText(requiredFile), overrideConfiguration);
+        }
+
         var workingDirectory = gitVersionOptions.WorkingDirectory;
         var projectRootDirectory = this.fileSystem.FindGitDir(workingDirectory)?.WorkingTreeDirectory;
 

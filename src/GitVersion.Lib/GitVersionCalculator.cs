@@ -43,12 +43,7 @@ public static class GitVersionCalculator
         if (configPath is not null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
-            var file = Path.GetFullPath(configPath, root);
-            if (!File.Exists(file))
-            {
-                throw new FileNotFoundException("GitVersion configuration file was not found.", file);
-            }
-            options.ConfigurationInfo.ConfigurationFile = file;
+            options.ConfigurationInfo.RequiredConfigurationFile = Path.GetFullPath(configPath, root);
         }
 
         // Repository sessions and the lazy version context are singletons within one calculation.
@@ -91,7 +86,7 @@ public static class GitVersionCalculator
 
     private sealed class DisabledGitCli : IGitCliExecutor
     {
-        public GitCliResult Execute(string? workingDirectory, IReadOnlyList<string> arguments) =>
+        GitCliResult IGitCliExecutor.Execute(string? workingDirectory, IReadOnlyList<string> arguments) =>
             throw new InvalidOperationException("Local calculation cannot invoke the Git CLI.");
     }
 }

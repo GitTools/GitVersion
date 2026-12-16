@@ -3,6 +3,9 @@ namespace GitVersion;
 /// <summary>Holds options that control how the GitVersion configuration file is located and applied.</summary>
 public record ConfigurationInfo
 {
+    // A caller-supplied absolute path that must be read without discovery or fallback.
+    internal string? RequiredConfigurationFile { get; set; }
+
     /// <summary>Gets or sets whether to validate configuration without calculating a version.</summary>
     internal bool Validate { get; set; }
 

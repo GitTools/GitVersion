@@ -23,7 +23,7 @@ public class LibraryParityTests
         await AssertParity(fixture);
 
         Commands.Checkout(fixture.Repository, fixture.Repository.Head.Tip);
-        File.WriteAllText(Path.Combine(fixture.RepositoryPath, "dirty.txt"), "untracked");
+        await File.WriteAllTextAsync(Path.Combine(fixture.RepositoryPath, "dirty.txt"), "untracked");
         await AssertParity(fixture);
     }
 
@@ -33,7 +33,7 @@ public class LibraryParityTests
     {
         using var fixture = new EmptyRepositoryFixture();
         fixture.MakeACommit();
-        File.WriteAllText(Path.Combine(fixture.RepositoryPath, config ?? ".GitVersion.yaml"),
+        await File.WriteAllTextAsync(Path.Combine(fixture.RepositoryPath, config ?? ".GitVersion.yaml"),
             "output:\n  custom-version-format: 'local-{Major}'");
         await AssertParity(fixture, config);
         GitVersionCalculator.Calculate(fixture.RepositoryPath, config).CustomVersion.ShouldStartWith("local-");
