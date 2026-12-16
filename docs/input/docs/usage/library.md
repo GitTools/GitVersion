@@ -2,21 +2,52 @@
 Order: 40
 Title: Library
 Description: |
-    Install with NuGet and use GitVersion.Core as a NuGet package. Although this
-    is an unsupported option and the API may break even between minor or
-    patch releases, it's a useful option to some.
+    Calculate version variables directly from a local Git working tree in C#.
 CardIcon: library.svg
 RedirectFrom: docs/usage/nuget-library
 ---
 
-Install with NuGet and use GitVersion.Core as a NuGet package. Although this
-is an unsupported option and the API may break even between minor or
-patch releases, it's a useful option to some.
+## Calculate a version in C#
 
-:::{.alert .alert-warning}
-**Warning**
-The library API (GitVersion.Core) is stable, and we try to follow the semantic versioning of the GitVersion tool,
-but there is no real guarantee as we mainly focus on the GitVersion.Tool.
-:::
+Install `GitVersion.Lib` in a .NET 10 or .NET 11 project.
+
+```shell
+dotnet add package GitVersion.Lib
+```
+
+```csharp
+using GitVersion.Lib;
+
+var version = GitVersionCalculator.Calculate(Directory.GetCurrentDirectory());
+Console.WriteLine($"{version.FullSemVer} ({version.Sha})");
+```
+
+The same call works in a compatible Cake host with the package referenced.
+It returns a `GitVersion.OutputVariables.GitVersionVariables` record from
+`GitVersion.Core`. Version components such as `Major` are strings.
+Calculation errors reach the caller as exceptions.
+
+Pass the working tree root or a directory inside it. GitVersion discovers
+configuration at the root. To select a file, pass an absolute path or a path
+relative to that root, even when calling from a subdirectory.
+
+```csharp
+var version = GitVersionCalculator.Calculate(repositoryPath, "config/version.yml");
+```
+
+## Local calculation
+
+Each call reads the current HEAD, local history, tags and working tree status.
+Detached HEAD follows the local CLI's branch inference. CI branch hints do not
+override HEAD. Configuration formats can still read environment variables.
+
+Use a working tree with full history and the tags you need. Bare and shallow
+repositories are unsupported. The library does not launch Git or GitVersion,
+clone, fetch, update refs, write a cache, change build numbers or edit files.
+Prepare the checkout before calling it. Missing history can affect the version
+or cause calculation to fail.
+
+For equivalent local CLI behavior, use `--no-normalize --no-fetch --no-cache`
+without CI branch overrides.
 
 <a href="/api" class="btn btn-primary">Explore the GitVersion.Core library API</a>

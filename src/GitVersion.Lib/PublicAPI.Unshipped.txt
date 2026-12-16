@@ -1,0 +1,3 @@
+#nullable enable
+GitVersion.Lib.GitVersionCalculator
+static GitVersion.Lib.GitVersionCalculator.Calculate(string! repositoryPath, string? configPath = null) -> GitVersion.OutputVariables.GitVersionVariables!
