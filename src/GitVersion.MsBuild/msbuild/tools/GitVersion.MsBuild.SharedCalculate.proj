@@ -39,6 +39,8 @@
                 Condition="Exists('$(_GitVersionTempOutputFile)')"
                 ContinueOnError="WarnAndContinue" />
 
+        <Error Condition="'$(_GitVersionJsonPayload.Trim())' == ''" Text="GitVersion shared calculation produced no version JSON." />
+
         <ItemGroup>
             <_GitVersionResult Include="InMemory">
                 <VersionJson>$(_GitVersionJsonPayload)</VersionJson>

@@ -206,6 +206,38 @@ public class DeduplicationTests
         result.Output.ShouldContain("ProjB|net11.0|1.0.0-root.1");
     }
 
+    [TestCase(true, true)]
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    public void ToolDllPathDeterminesWorkingDirectory(bool relative, bool useExec)
+    {
+        using var workspace = new TestWorkspace();
+        workspace.InitFakeGitRepo();
+        var project = workspace.CreateProject("ProjA", targetFramework: "net10.0");
+        var directory = Path.GetDirectoryName(project)!;
+        var result = RunDotnetMsBuild(workspace.CreateSolutionDriver(project), workspace.LogDirectory,
+            spyDll: relative ? Path.GetRelativePath(directory, this.spyDllPath) : this.spyDllPath, useExec: useExec);
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        workspace.ReadInvocations().Single().ProcessCurrentDirectory.ShouldBe(NormalizeDir(relative ? directory : workspace.RootDirectory));
+    }
+
+    [TestCase("missing")]
+    [TestCase("blank")]
+    public void SharedCalculationRejectsMissingOrBlankOutput(string mode)
+    {
+        using var workspace = new TestWorkspace();
+        workspace.InitFakeGitRepo();
+        var project = workspace.CreateProject("ProjA", targetFramework: "net10.0");
+        var obj = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(project)!, "obj"));
+        File.WriteAllText(Path.Combine(obj.FullName, "gitversion.json"), """{"FullSemVer":"1.0.0-stale"}""");
+        var result = RunDotnetMsBuild(workspace.CreateSolutionDriver(project), workspace.LogDirectory,
+            new() { ["GV_SPY_EMPTY_OUTPUT"] = mode });
+
+        result.ExitCode.ShouldNotBe(0);
+        result.Output.ShouldContain("GitVersion shared calculation produced no version JSON");
+    }
+
     [Test]
     public void RelativeConfigArgumentFallsBackToProjectDirectory()
     {
@@ -223,13 +255,11 @@ public class DeduplicationTests
         var invocations = workspace.ReadInvocations();
         invocations.Count.ShouldBe(2, $"Expected 2 invocations (repo root + ProjB with -c=custom.yml), got {invocations.Count}");
 
-        var workingDirs = invocations.Select(i => i.WorkingDirectory).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        workingDirs.ShouldContain(NormalizeDir(workspace.RootDirectory));
-        workingDirs.ShouldContain(NormalizeDir(Path.GetDirectoryName(projB)!));
-
-        var processDirs = invocations.Select(i => i.ProcessCurrentDirectory).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        processDirs.ShouldContain(NormalizeDir(workspace.RootDirectory));
-        processDirs.ShouldContain(NormalizeDir(Path.GetDirectoryName(projB)!));
+        var projectDir = NormalizeDir(Path.GetDirectoryName(projB)!);
+        var root = NormalizeDir(workspace.RootDirectory);
+        invocations.ShouldContain(i => i.WorkingDirectory == root && i.ProcessCurrentDirectory == root);
+        invocations.ShouldContain(i => i.WorkingDirectory == projectDir && i.ProcessCurrentDirectory == projectDir
+            && i.RawArgs.Contains("-c=custom.yml", StringComparison.Ordinal));
     }
 
     [Test]
@@ -253,11 +283,12 @@ public class DeduplicationTests
         result.ExitCode.ShouldBe(0, result.Output);
 
         var marker = "##vso[task.setvariable variable=GitVersion_FullSemVer]1.0.0-root.1";
-        var occurrences = CountOccurrences(result.Output, marker);
+        var occurrences = result.Output.AsSpan().Count(marker.AsSpan());
         occurrences.ShouldBe(1, $"Expected '{marker}' once in build log, found {occurrences}.\nOutput:\n{result.Output}");
     }
 
-    private (int ExitCode, string Output) RunDotnetMsBuild(string projectPath, string logDir, Dictionary<string, string?>? extraEnv = null)
+    private (int ExitCode, string Output) RunDotnetMsBuild(string projectPath, string logDir,
+        Dictionary<string, string?>? extraEnv = null, string? spyDll = null, bool useExec = true)
     {
         var dotnet = Path.GetFullPath(Path.Combine(
             Path.GetDirectoryName(typeof(object).Assembly.Location)!,
@@ -277,7 +308,8 @@ public class DeduplicationTests
             psi.Environment["GV_SPY_LOG_DIR"] = logDir;
             psi.Environment["GV_TEST_MSBUILD_DIR"] = this.msbuildDir;
             psi.Environment["GV_TEST_ASSEMBLY_FILE"] = this.msbuildAssemblyPath;
-            psi.Environment["GV_TEST_SPY_EXE"] = $"\"{dotnet}\" exec \"{this.spyDllPath}\"";
+            var hostArgs = useExec ? "exec --roll-forward Major " : "";
+            psi.Environment["GV_TEST_SPY_EXE"] = $"\"{dotnet}\" {hostArgs}\"{spyDll ?? this.spyDllPath}\"";
 
             if (extraEnv != null)
             {
@@ -309,18 +341,6 @@ public class DeduplicationTests
         }
     }
 
-    private static int CountOccurrences(string text, string value)
-    {
-        var count = 0;
-        var index = 0;
-        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
-        {
-            count++;
-            index += value.Length;
-        }
-        return count;
-    }
-
     private static string NormalizeDir(string path)
     {
         var full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -347,25 +367,9 @@ public class DeduplicationTests
                 public static int Main(string[] args)
                 {
                     var workingDir = args.Length > 0 ? args[0] : string.Empty;
-                    string? outputFile = null;
-                    var outputJson = false;
-                    var hasNoFetch = false;
-                    for (var i = 0; i < args.Length; i++)
-                    {
-                        if (args[i] == "--output-file" && i + 1 < args.Length)
-                        {
-                            outputFile = args[++i];
-                        }
-                        else if (args[i] == "--output" && i + 1 < args.Length && args[i + 1] == "json")
-                        {
-                            outputJson = true;
-                            i++;
-                        }
-                        else if (args[i] == "--no-fetch")
-                        {
-                            hasNoFetch = true;
-                        }
-                    }
+                    var outputIndex = Array.IndexOf(args, "--output-file");
+                    var outputFile = outputIndex >= 0 ? args[outputIndex + 1] : null;
+                    var hasNoFetch = Array.IndexOf(args, "--no-fetch") >= 0;
 
                     var logDir = Environment.GetEnvironmentVariable("GV_SPY_LOG_DIR");
                     if (!string.IsNullOrEmpty(logDir))
@@ -412,11 +416,6 @@ public class DeduplicationTests
                           "VersionSourceSemVer": "{{major}}.0.0",
                           "VersionSourceIncrement": "None",
                           "VersionSourceDistance": 1,
-                          "SemVerSourceSha": "0123456789abcdef0123456789abcdef01234567",
-                          "SemVerSourceSemVer": "{{major}}.0.0",
-                          "SemVerSourceIncrement": "None",
-                          "CommitCountSourceSha": "0123456789abcdef0123456789abcdef01234567",
-                          "CommitCountSourceDistance": 1,
                           "CommitDate": "2026-01-01",
                           "CustomVersion": null,
                           "UncommittedChanges": 0
@@ -437,11 +436,8 @@ public class DeduplicationTests
                             Directory.CreateDirectory(dir);
                         }
 
-                        File.WriteAllText(outputFile, json);
-                    }
-                    else if (outputJson)
-                    {
-                        Console.WriteLine(json);
+                        var mode = Environment.GetEnvironmentVariable("GV_SPY_EMPTY_OUTPUT");
+                        if (mode != "missing") File.WriteAllText(outputFile, mode == "blank" ? "  " : json);
                     }
 
                     return 0;
@@ -574,9 +570,9 @@ public class DeduplicationTests
                         <UpdateAssemblyInfo>false</UpdateAssemblyInfo>
                         <GenerateGitVersionInformation>false</GenerateGitVersionInformation>
                         {tfmXml}
-                        {extraProperties}
                     </PropertyGroup>
                     <Import Project="$(GV_TEST_MSBUILD_DIR)\GitVersion.MsBuild.props" />
+                    <PropertyGroup>{extraProperties}</PropertyGroup>
                     <Import Project="$(GV_TEST_MSBUILD_DIR)\GitVersion.MsBuild.targets" />
                     {targetsXml}
                 </Project>

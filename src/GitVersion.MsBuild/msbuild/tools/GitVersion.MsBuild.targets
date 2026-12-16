@@ -34,6 +34,14 @@
     <UsingTask TaskName="UpdateAssemblyInfo" AssemblyFile="$(GitVersionAssemblyFile)" Runtime="NET" Condition=" '$(MSBuildRuntimeType)' == 'Core' " />
 
     <Target Name="RunGitVersion" Condition="'$(DisableGitVersionTask)' == 'false'">
+        <PropertyGroup>
+            <_GitVersionRunArguments Condition="'$(GitVersion_NoFetchEnabled)' == 'true'">$(_GitVersionRunArguments) --no-fetch</_GitVersionRunArguments>
+            <_GitVersionRunArguments Condition="'$(GitVersion_NoNormalizeEnabled)' == 'true'">$(_GitVersionRunArguments) --no-normalize</_GitVersionRunArguments>
+            <_GitVersionRunArguments Condition="'$(GitVersion_NoCacheEnabled)' == 'true'">$(_GitVersionRunArguments) --no-cache</_GitVersionRunArguments>
+            <_GitVersionRunArguments Condition="'$(GitVersion_AllowShallowEnabled)' == 'true'">$(_GitVersionRunArguments) --allow-shallow</_GitVersionRunArguments>
+            <_GitVersionRunArguments>$(_GitVersionRunArguments.Trim())</_GitVersionRunArguments>
+        </PropertyGroup>
+
         <PropertyGroup Condition="'$(GitVersionDeduplicateRun)' == 'true'">
             <_GitVersionCurrentDefaultOutputFile>$([MSBuild]::EnsureTrailingSlash($(BaseIntermediateOutputPath)))gitversion.json</_GitVersionCurrentDefaultOutputFile>
             <_GitVersionIsCustomOutputFile Condition="'$(GitVersionOutputFile)' != '' And !$([System.String]::Equals('$(GitVersionOutputFile)', '$(_GitVersionDefaultOutputFile)', System.StringComparison.Ordinal)) And !$([System.String]::Equals('$(GitVersionOutputFile)', '$(_GitVersionCurrentDefaultOutputFile)', System.StringComparison.Ordinal))">true</_GitVersionIsCustomOutputFile>
@@ -47,8 +55,9 @@
             <_GitVersionProjectFiles>$([System.IO.Directory]::GetFiles('$(MSBuildProjectDirectory)'))</_GitVersionProjectFiles>
             <_GitVersionHasLocalConfig Condition="$([System.Text.RegularExpressions.Regex]::IsMatch($(_GitVersionProjectFiles), '(?i)(^|;)[^;]*[\\/]\.?gitversion\.ya?ml($|;)'))">true</_GitVersionHasLocalConfig>
 
-            <!-- Only normalize working directory to repo root when there is no local config and GitVersionFileExe is not a relative path -->
-            <_GitVersionExeIsRelative Condition="'$(GitVersionFileExe)' != '$(_GitVersionDefaultFileExe)' And !$([System.Text.RegularExpressions.Regex]::IsMatch($(GitVersionFileExe), '(?i)^\s*&quot;?([a-z]:[\\/]|/|dotnet(\.exe)?([\s&quot;]|$))'))">true</_GitVersionExeIsRelative>
+            <!-- A rooted dotnet host can still execute a project-relative DLL. Check the tool path itself. -->
+            <_GitVersionToolPath>$([System.Text.RegularExpressions.Regex]::Replace($(GitVersionFileExe), '(?i)^\s*&quot;?(?:(?:[a-z]:[\\/]|/)[^&quot;]*[\\/])?dotnet(?:\.exe)?&quot;?\s+(?:exec\s+)?(?:--roll-forward\s+\S+\s+)?', ''))</_GitVersionToolPath>
+            <_GitVersionExeIsRelative Condition="'$(GitVersionFileExe)' != '$(_GitVersionDefaultFileExe)' And !$([System.Text.RegularExpressions.Regex]::IsMatch($(_GitVersionToolPath), '^\s*&quot;?([a-zA-Z]:[\\/]|/)'))">true</_GitVersionExeIsRelative>
 
             <_GitVersionRepoRootFromHead Condition="'$(_GitVersionHasLocalConfig)' != 'true' And '$(_GitVersionExeIsRelative)' != 'true'">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git/HEAD'))</_GitVersionRepoRootFromHead>
             <_GitVersionRepoRootFromFile Condition="'$(_GitVersionHasLocalConfig)' != 'true' And '$(_GitVersionExeIsRelative)' != 'true'">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git'))</_GitVersionRepoRootFromFile>
@@ -62,12 +71,6 @@
             <_GitVersionWorkingDirectory Condition="'$(_GitVersionWorkingDirectory)' == ''">$(MSBuildProjectDirectory)</_GitVersionWorkingDirectory>
             <_GitVersionWorkingDirectory>$([MSBuild]::NormalizePath($(_GitVersionWorkingDirectory)))</_GitVersionWorkingDirectory>
             <_GitVersionWorkingDirectory Condition="!$(_GitVersionWorkingDirectory.EndsWith(':\')) And '$(_GitVersionWorkingDirectory)' != '/'">$(_GitVersionWorkingDirectory.TrimEnd('\').TrimEnd('/'))</_GitVersionWorkingDirectory>
-
-            <_GitVersionRunArguments Condition="'$(GitVersion_NoFetchEnabled)' == 'true'">$(_GitVersionRunArguments) --no-fetch</_GitVersionRunArguments>
-            <_GitVersionRunArguments Condition="'$(GitVersion_NoNormalizeEnabled)' == 'true'">$(_GitVersionRunArguments) --no-normalize</_GitVersionRunArguments>
-            <_GitVersionRunArguments Condition="'$(GitVersion_NoCacheEnabled)' == 'true'">$(_GitVersionRunArguments) --no-cache</_GitVersionRunArguments>
-            <_GitVersionRunArguments Condition="'$(GitVersion_AllowShallowEnabled)' == 'true'">$(_GitVersionRunArguments) --allow-shallow</_GitVersionRunArguments>
-            <_GitVersionRunArguments>$(_GitVersionRunArguments.Trim())</_GitVersionRunArguments>
 
             <_GitVersionHostTargetFramework Condition="'$(MSBuildRuntimeType)' == 'Core'">net$([System.Environment]::Version.Major).0</_GitVersionHostTargetFramework>
             <_GitVersionSharedTargetFramework Condition="'$(_GitVersionHostTargetFramework)' != '' And Exists('$(MSBuildThisFileDirectory)$(_GitVersionHostTargetFramework)/gitversion.dll')">$(_GitVersionHostTargetFramework)</_GitVersionSharedTargetFramework>
@@ -92,7 +95,7 @@
         </PropertyGroup>
 
         <Exec Condition="'$(_GitVersionUseSharedCalculate)' != 'true'"
-              Command="$(GitVersionFileExe) &quot;$(MSBuildProjectDirectory)&quot; $(GitVersion_ToolArgments)"
+              Command="$(GitVersionFileExe) &quot;$(MSBuildProjectDirectory)&quot; $(GitVersion_CommandLineArguments) --output file --output-file &quot;$(GitVersionOutputFile)&quot; $(_GitVersionRunArguments)"
               EnvironmentVariables="GITVERSION_INTERNAL_CALLER=GitVersion.MsBuild" />
     </Target>
 
