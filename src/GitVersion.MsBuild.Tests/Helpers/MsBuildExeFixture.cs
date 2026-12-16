@@ -1,4 +1,6 @@
 using Buildalyzer;
+using Buildalyzer.Environment;
+using Buildalyzer.IO;
 using GitVersion.Helpers;
 using GitVersion.Tests;
 using Microsoft.Build.Framework;
@@ -31,52 +33,35 @@ public class MsBuildExeFixture
 
     public MsBuildExeFixtureResult Execute()
     {
-        using var output = new StringWriter();
-        var binaryLogPath = Path.ChangeExtension(this.projectPath, ".binlog");
+        var projectFilePath = IOPath.Parse(this.projectPath);
+        var analyzer = this.manager.GetProject(projectFilePath);
+        Assert.IsNotNull(analyzer, $"Project {projectFilePath} could not be found in the AnalyzerManager.");
+
+        var output = new StringWriter();
+        analyzer.AddBuildLogger(new MessageLogger(output));
+
+        var environmentOptions = new EnvironmentOptions { DesignTime = false };
+        environmentOptions.TargetsToBuild.Clear();
+        environmentOptions.TargetsToBuild.Add(OutputTarget);
+
+        if (this.environmentVariables != null)
+        {
+            foreach (var (key, value) in this.environmentVariables)
+            {
+                analyzer.SetEnvironmentVariable(key, value!);
+            }
+        }
 
         // The MSBuild child process inherits the current process environment, so a build-agent
         // variable set by a concurrent MsBuildTaskFixture (e.g. TF_BUILD) would otherwise leak into
         // it and be wrongly detected. Entering the scope serializes against those fixtures and
         // resets the process environment so the child starts from a clean, non-CI baseline.
+        IAnalyzerResults results;
         using (MsBuildProcessEnvironment.Enter())
         {
-            var startInfo = new ProcessStartInfo("dotnet")
-            {
-                WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(this.projectPath))!,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-            startInfo.ArgumentList.Add("msbuild");
-            startInfo.ArgumentList.Add(Path.GetFullPath(this.projectPath));
-            startInfo.ArgumentList.Add("-restore");
-            startInfo.ArgumentList.Add("-nologo");
-            startInfo.ArgumentList.Add($"-target:{OutputTarget}");
-            startInfo.ArgumentList.Add($"-bl:{Path.GetFullPath(binaryLogPath)};ProjectImports=None");
-            if (this.environmentVariables != null)
-            {
-                foreach (var (key, value) in this.environmentVariables)
-                {
-                    if (value is null)
-                    {
-                        startInfo.Environment.Remove(key);
-                    }
-                    else
-                    {
-                        startInfo.Environment[key] = value;
-                    }
-                }
-            }
-
-            using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start MSBuild.");
-            var standardOutput = process.StandardOutput.ReadToEndAsync();
-            var standardError = process.StandardError.ReadToEndAsync();
-            process.WaitForExit();
-            Assert.That(process.ExitCode, Is.Zero, standardOutput.GetAwaiter().GetResult() + standardError.GetAwaiter().GetResult());
+            results = analyzer.Build(environmentOptions);
         }
 
-        // Replay the binlog instead of using the pipe logger's incompatible MSBuild reflection.
-        var results = this.manager.Analyze(binaryLogPath, [new MessageLogger(output)]);
         return new MsBuildExeFixtureResult(this.fixture)
         {
             ProjectPath = this.projectPath,
