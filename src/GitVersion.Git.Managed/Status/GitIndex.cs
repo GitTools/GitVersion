@@ -99,7 +99,7 @@ internal sealed class GitIndex
         var entryCount = BinaryPrimitives.ReadInt32BigEndian(data[8..12]);
         var entries = new List<GitIndexEntry>(entryCount);
         var offset = HeaderLength;
-        var pathBytes = new List<byte>();
+        List<byte>? pathBytes = version == 4 ? [] : null;
 
         for (var i = 0; i < entryCount; i++)
         {
@@ -111,7 +111,7 @@ internal sealed class GitIndex
         return new(version, entries);
     }
 
-    private static (GitIndexEntry Entry, int Offset) ReadEntry(ReadOnlySpan<byte> data, int offset, int version, List<byte> pathBytes)
+    private static (GitIndexEntry Entry, int Offset) ReadEntry(ReadOnlySpan<byte> data, int offset, int version, List<byte>? pathBytes)
     {
         var entryStart = offset;
         var fixedPart = data.Slice(offset, EntryFixedLength);
@@ -162,6 +162,12 @@ internal sealed class GitIndex
         }
         else
         {
+            if (pathBytes is null)
+            {
+                throw new ArgumentNullException(nameof(pathBytes),
+                    $"Git index version {version} requires a path buffer for prefix decompression.");
+            }
+
             // Git counts bytes when stripping the previous path. The shared prefix can
             // end inside a UTF-8 character, so decode only after appending the suffix.
             (var stripCount, offset) = ReadVariableWidthInt(data, offset);
