@@ -16,11 +16,11 @@ void Check(string name, Action action)
     Console.WriteLine($"PASS {name}");
     checks++;
 }
-void Equal(string expected, string actual)
+static void Equal(string expected, string actual)
 {
     if (expected != actual) throw new InvalidOperationException($"Expected {expected}, got {actual}");
 }
-void Reject(Action action)
+static void Reject(Action action)
 {
     try { action(); }
     catch (InvalidOperationException) { return; }

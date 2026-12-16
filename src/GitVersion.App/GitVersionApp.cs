@@ -56,7 +56,8 @@ internal class GitVersionApp(
         }
         catch (Exception exception)
         {
-            await Console.Error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            // Report the original error even when the caller has already cancelled.
+            await Console.Error.WriteLineAsync(exception.Message.AsMemory(), CancellationToken.None).ConfigureAwait(false);
             SysEnv.ExitCode = 1;
         }
         finally
