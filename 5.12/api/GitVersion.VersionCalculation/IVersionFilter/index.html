@@ -143,6 +143,14 @@
         <li class="header">Namespace</li>
         <li><a href="/5.12/api/GitVersion.VersionCalculation">GitVersion<wbr>.VersionCalculation</a></li>
         <li><hr class="divider"></li>
+            <li class="header">Interface Types</li>
+                <li><a href="/5.12/api/GitVersion.VersionCalculation/IBaseVersionCalculator">IBaseVersionCalculator</a></li>
+                <li><a href="/5.12/api/GitVersion.VersionCalculation/IIncrementStrategyFinder">IIncrementStrategyFinder</a></li>
+                <li><a href="/5.12/api/GitVersion.VersionCalculation/IMainlineVersionCalculator">IMainlineVersionCalculator</a></li>
+                <li><a href="/5.12/api/GitVersion.VersionCalculation/INextVersionCalculator">INextVersionCalculator</a></li>
+                <li><a href="/5.12/api/GitVersion.VersionCalculation/IVariableProvider">IVariableProvider</a></li>
+                <li class="selected"><a href="/5.12/api/GitVersion.VersionCalculation/IVersionFilter">IVersionFilter</a></li>
+                <li><a href="/5.12/api/GitVersion.VersionCalculation/IVersionStrategy">IVersionStrategy</a></li>
             <li class="header">Class Types</li>
                 <li><a href="/5.12/api/GitVersion.VersionCalculation/BaseVersion">BaseVersion</a></li>
                 <li><a href="/5.12/api/GitVersion.VersionCalculation/BaseVersionCalculator">BaseVersionCalculator</a></li>
@@ -164,14 +172,6 @@
                 <li><a href="/5.12/api/GitVersion.VersionCalculation/VersionStrategyBase">VersionStrategyBase</a></li>
                 <li><a href="/5.12/api/GitVersion.VersionCalculation/VersionStrategyModule">VersionStrategyModule</a></li>
                 <li><a href="/5.12/api/GitVersion.VersionCalculation/VersionTaggedCommit">TaggedCommitVersionStrategy.VersionTaggedCommit</a></li>
-            <li class="header">Interface Types</li>
-                <li><a href="/5.12/api/GitVersion.VersionCalculation/IBaseVersionCalculator">IBaseVersionCalculator</a></li>
-                <li><a href="/5.12/api/GitVersion.VersionCalculation/IIncrementStrategyFinder">IIncrementStrategyFinder</a></li>
-                <li><a href="/5.12/api/GitVersion.VersionCalculation/IMainlineVersionCalculator">IMainlineVersionCalculator</a></li>
-                <li><a href="/5.12/api/GitVersion.VersionCalculation/INextVersionCalculator">INextVersionCalculator</a></li>
-                <li><a href="/5.12/api/GitVersion.VersionCalculation/IVariableProvider">IVariableProvider</a></li>
-                <li class="selected"><a href="/5.12/api/GitVersion.VersionCalculation/IVersionFilter">IVersionFilter</a></li>
-                <li><a href="/5.12/api/GitVersion.VersionCalculation/IVersionStrategy">IVersionStrategy</a></li>
  
                     </ul>
                     
@@ -209,8 +209,8 @@
 								<dt>Implementing Types</dt>
 								<dd>
 									<ul class="list-unstyled">
-											<li><a href="/5.12/api/GitVersion.VersionCalculation/ShaVersionFilter">ShaVersionFilter</a></li>								
 											<li><a href="/5.12/api/GitVersion.VersionCalculation/MinDateVersionFilter">MinDateVersionFilter</a></li>								
+											<li><a href="/5.12/api/GitVersion.VersionCalculation/ShaVersionFilter">ShaVersionFilter</a></li>								
 									</ul>
 								</dd>				
 						</dl>
@@ -220,10 +220,10 @@
 							graph BT
 	Type["IVersionFilter"]
 class Type type-node
-	Implementing0["ShaVersionFilter"]-.-&gt;Type
-	click Implementing0 "/api/GitVersion.VersionCalculation/ShaVersionFilter"
-	Implementing1["MinDateVersionFilter"]-.-&gt;Type
-	click Implementing1 "/api/GitVersion.VersionCalculation/MinDateVersionFilter"
+	Implementing0["MinDateVersionFilter"]-.-&gt;Type
+	click Implementing0 "/api/GitVersion.VersionCalculation/MinDateVersionFilter"
+	Implementing1["ShaVersionFilter"]-.-&gt;Type
+	click Implementing1 "/api/GitVersion.VersionCalculation/ShaVersionFilter"
 
 						</div>
 					</div>

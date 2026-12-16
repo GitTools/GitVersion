@@ -87,7 +87,7 @@
             <aside aria-label="Documentation navigation" class="main-sidebar ">
                 <section class="infobar" data-spy="affix" data-offset-top="60" data-offset-bottom="200">
                     	
-        <div><p><a href="https://github.com/GitTools/GitVersion/tree/d6f04421b2782b15d8512f70b5dddd15b2e24956/docs/input/docs/learn/version-calculation.md"><i class="fa fa-pencil-square" aria-hidden="true"></i> Edit Content</a></p></div>
+        <div><p><a href="https://github.com/GitTools/GitVersion/tree/f4573977fe53d55dad66c44bd7f04703e9d2138b/docs/input/docs/learn/version-calculation.md"><i class="fa fa-pencil-square" aria-hidden="true"></i> Edit Content</a></p></div>
     <div id="infobar-headings"></div>
 
                 </section>
@@ -519,20 +519,33 @@ these sources. In a candidate trace, keep these fields separate:</p>
 <h2 id="mainline-traversal">Mainline traversal</h2>
 <pre class="mermaid" aria-label="Mainline commit traversal, increment rules, accumulated operations and unsupported cross-mainline merges">flowchart TD
     Enabled["Mainline enabled"] --&gt; Tags["Gather eligible tags and branch context"]
-    Tags --&gt; Traverse["Traverse commits;<br>inspect branch points and merges"]
-    Traverse --&gt; State["Build commit state and recursive iterations"]
+    Tags --&gt; Traverse["Walk context-selected history;<br>retain ignored boundaries"]
+    Traverse --&gt; Branch["Apply branch-point transitions"]
+    Branch --&gt; Filter["Keep ignored configuration ancestry;<br>exclude ignored increments and tags"]
+    Filter --&gt; State["Build included commit state;<br>discover unfiltered merge history recursively"]
     State --&gt; Pre["Enrich version and increment context"]
     Pre --&gt; Rules["Apply matching trunk/non-trunk rules"]
     Rules --&gt; Post["Clean up context after each commit"]
     Post --&gt; Fold["Fold baseline operands<br>and increment operators"]
     Fold --&gt; Candidate["Mainline candidate enters shared selection"]
-    Traverse --&gt; Unsupported["Recognized merge between two main branches:<br>currently unsupported"]
+    State --&gt; Unsupported["Recognized merge between two main branches:<br>currently unsupported"]
 
 </pre>
 <p>Mainline gathers tags and branch context, builds recursive iterations for
 history, and applies matching commit rules. Those rules produce baseline
 operands and increment operators, which are folded into a candidate for the
 shared selection process.</p>
+<p>Mainline uses the context's selected history before commit ignore rules are
+applied. This preserves the checkout boundary when a detached HEAD is associated
+with a newer branch tip. A requested revision is resolved against history
+reachable from HEAD, using the same fallback as the reported commit: an
+unresolved revision selects the target branch's tip before ignore rules. Historical
+selection still uses commit timestamps and does not distinguish equal timestamps.</p>
+<p>Both the selected history and recursive merge histories retain ignored commits
+for branch-context discovery. Branch-point transitions run before ignore rules.
+Ignored nodes preserve intermediate source configuration for inherited increments,
+but commit rules see only included nodes. Neither ignored commits nor dummy nodes
+at ignored boundaries contribute increments or tagged version sources.</p>
 <p>The rule families distinguish these events on trunk/main and non-trunk
 branches:</p>
 <table class="table">

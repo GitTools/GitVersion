@@ -143,6 +143,14 @@
         <li class="header">Namespace</li>
         <li><a href="/5.12/api/GitVersion.VersionCalculation">GitVersion<wbr>.VersionCalculation</a></li>
         <li><hr class="divider"></li>
+            <li class="header">Interface Types</li>
+                <li><a href="/5.12/api/GitVersion.VersionCalculation/IBaseVersionCalculator">IBaseVersionCalculator</a></li>
+                <li><a href="/5.12/api/GitVersion.VersionCalculation/IIncrementStrategyFinder">IIncrementStrategyFinder</a></li>
+                <li><a href="/5.12/api/GitVersion.VersionCalculation/IMainlineVersionCalculator">IMainlineVersionCalculator</a></li>
+                <li><a href="/5.12/api/GitVersion.VersionCalculation/INextVersionCalculator">INextVersionCalculator</a></li>
+                <li><a href="/5.12/api/GitVersion.VersionCalculation/IVariableProvider">IVariableProvider</a></li>
+                <li><a href="/5.12/api/GitVersion.VersionCalculation/IVersionFilter">IVersionFilter</a></li>
+                <li class="selected"><a href="/5.12/api/GitVersion.VersionCalculation/IVersionStrategy">IVersionStrategy</a></li>
             <li class="header">Class Types</li>
                 <li><a href="/5.12/api/GitVersion.VersionCalculation/BaseVersion">BaseVersion</a></li>
                 <li><a href="/5.12/api/GitVersion.VersionCalculation/BaseVersionCalculator">BaseVersionCalculator</a></li>
@@ -164,14 +172,6 @@
                 <li><a href="/5.12/api/GitVersion.VersionCalculation/VersionStrategyBase">VersionStrategyBase</a></li>
                 <li><a href="/5.12/api/GitVersion.VersionCalculation/VersionStrategyModule">VersionStrategyModule</a></li>
                 <li><a href="/5.12/api/GitVersion.VersionCalculation/VersionTaggedCommit">TaggedCommitVersionStrategy.VersionTaggedCommit</a></li>
-            <li class="header">Interface Types</li>
-                <li><a href="/5.12/api/GitVersion.VersionCalculation/IBaseVersionCalculator">IBaseVersionCalculator</a></li>
-                <li><a href="/5.12/api/GitVersion.VersionCalculation/IIncrementStrategyFinder">IIncrementStrategyFinder</a></li>
-                <li><a href="/5.12/api/GitVersion.VersionCalculation/IMainlineVersionCalculator">IMainlineVersionCalculator</a></li>
-                <li><a href="/5.12/api/GitVersion.VersionCalculation/INextVersionCalculator">INextVersionCalculator</a></li>
-                <li><a href="/5.12/api/GitVersion.VersionCalculation/IVariableProvider">IVariableProvider</a></li>
-                <li><a href="/5.12/api/GitVersion.VersionCalculation/IVersionFilter">IVersionFilter</a></li>
-                <li class="selected"><a href="/5.12/api/GitVersion.VersionCalculation/IVersionStrategy">IVersionStrategy</a></li>
  
                     </ul>
                     
@@ -209,13 +209,13 @@
 								<dt>Implementing Types</dt>
 								<dd>
 									<ul class="list-unstyled">
-											<li><a href="/5.12/api/GitVersion.VersionCalculation/ConfigNextVersionVersionStrategy">Config<wbr>Next<wbr>Version<wbr>Version<wbr>Strategy</a></li>								
-											<li><a href="/5.12/api/GitVersion.VersionCalculation/FallbackVersionStrategy">Fallback<wbr>Version<wbr>Strategy</a></li>								
-											<li><a href="/5.12/api/GitVersion.VersionCalculation/MergeMessageVersionStrategy">Merge<wbr>Message<wbr>Version<wbr>Strategy</a></li>								
-											<li><a href="/5.12/api/GitVersion.VersionCalculation/VersionStrategyBase">VersionStrategyBase</a></li>								
 											<li><a href="/5.12/api/GitVersion.VersionCalculation/TrackReleaseBranchesVersionStrategy">Track<wbr>Release<wbr>Branches<wbr>Version<wbr>Strategy</a></li>								
+											<li><a href="/5.12/api/GitVersion.VersionCalculation/ConfigNextVersionVersionStrategy">Config<wbr>Next<wbr>Version<wbr>Version<wbr>Strategy</a></li>								
+											<li><a href="/5.12/api/GitVersion.VersionCalculation/MergeMessageVersionStrategy">Merge<wbr>Message<wbr>Version<wbr>Strategy</a></li>								
 											<li><a href="/5.12/api/GitVersion.VersionCalculation/TaggedCommitVersionStrategy">Tagged<wbr>Commit<wbr>Version<wbr>Strategy</a></li>								
 											<li><a href="/5.12/api/GitVersion.VersionCalculation/VersionInBranchNameVersionStrategy">Version<wbr>In<wbr>Branch<wbr>Name<wbr>Version<wbr>Strategy</a></li>								
+											<li><a href="/5.12/api/GitVersion.VersionCalculation/VersionStrategyBase">VersionStrategyBase</a></li>								
+											<li><a href="/5.12/api/GitVersion.VersionCalculation/FallbackVersionStrategy">Fallback<wbr>Version<wbr>Strategy</a></li>								
 									</ul>
 								</dd>				
 						</dl>
@@ -225,20 +225,20 @@
 							graph BT
 	Type["IVersionStrategy"]
 class Type type-node
-	Implementing0["ConfigNextVersionVersionStrategy"]-.-&gt;Type
-	click Implementing0 "/api/GitVersion.VersionCalculation/ConfigNextVersionVersionStrategy"
-	Implementing1["FallbackVersionStrategy"]-.-&gt;Type
-	click Implementing1 "/api/GitVersion.VersionCalculation/FallbackVersionStrategy"
+	Implementing0["TrackReleaseBranchesVersionStrategy"]-.-&gt;Type
+	click Implementing0 "/api/GitVersion.VersionCalculation/TrackReleaseBranchesVersionStrategy"
+	Implementing1["ConfigNextVersionVersionStrategy"]-.-&gt;Type
+	click Implementing1 "/api/GitVersion.VersionCalculation/ConfigNextVersionVersionStrategy"
 	Implementing2["MergeMessageVersionStrategy"]-.-&gt;Type
 	click Implementing2 "/api/GitVersion.VersionCalculation/MergeMessageVersionStrategy"
-	Implementing3["VersionStrategyBase"]-.-&gt;Type
-	click Implementing3 "/api/GitVersion.VersionCalculation/VersionStrategyBase"
-	Implementing4["TrackReleaseBranchesVersionStrategy"]-.-&gt;Type
-	click Implementing4 "/api/GitVersion.VersionCalculation/TrackReleaseBranchesVersionStrategy"
-	Implementing5["TaggedCommitVersionStrategy"]-.-&gt;Type
-	click Implementing5 "/api/GitVersion.VersionCalculation/TaggedCommitVersionStrategy"
-	Implementing6["VersionInBranchNameVersionStrategy"]-.-&gt;Type
-	click Implementing6 "/api/GitVersion.VersionCalculation/VersionInBranchNameVersionStrategy"
+	Implementing3["TaggedCommitVersionStrategy"]-.-&gt;Type
+	click Implementing3 "/api/GitVersion.VersionCalculation/TaggedCommitVersionStrategy"
+	Implementing4["VersionInBranchNameVersionStrategy"]-.-&gt;Type
+	click Implementing4 "/api/GitVersion.VersionCalculation/VersionInBranchNameVersionStrategy"
+	Implementing5["VersionStrategyBase"]-.-&gt;Type
+	click Implementing5 "/api/GitVersion.VersionCalculation/VersionStrategyBase"
+	Implementing6["FallbackVersionStrategy"]-.-&gt;Type
+	click Implementing6 "/api/GitVersion.VersionCalculation/FallbackVersionStrategy"
 
 						</div>
 					</div>
