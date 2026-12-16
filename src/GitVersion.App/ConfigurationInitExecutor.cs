@@ -69,12 +69,26 @@ internal sealed class ConfigurationInitExecutor(
             return 1;
         }
 
-        var result = ConfigurationStarter.RunWizard(resolver, destinations,
-            (title, choices) => terminal.Prompt(new SelectionPrompt<string>().Title(title)
+        var result = ConfigurationStarter.RunWizard(resolver, destinations, new WizardPrompts(
+            (title, choices) => terminal.Prompt(new SelectionPrompt<string>().Title(Markup.Escape(title)).PageSize(12).WrapAround()
                 .UseConverter(value => ConfigurationStarter.Presets.TryGetValue(value, out var description)
-                    ? $"{value} — {description}" : Markup.Escape(value))
+                    ? $"{value} — {description}" : value switch
+                    {
+                        "Quick" => "Quick — use workflow defaults",
+                        "Guided" => "Guided — customize common settings",
+                        "Advanced" => "Advanced — explore all calculation and output settings",
+                        "calculation.tag-prefix" => "Tag prefix pattern",
+                        "calculation.next-version" => "Next version",
+                        "calculation.mode" => "Default deployment mode",
+                        "calculation.branches.main.increment" => "Version increment on main",
+                        "calculation.branches.feature.label" => "Feature branch label",
+                        "calculation.commit-message-incrementing" => "Version bumps from commit messages",
+                        "output.update-build-number" => "Update the CI build number",
+                        _ => Markup.Escape(value)
+                    })
                 .AddChoices(choices)),
-            (destination, yaml) => terminal.Write($"Preview ({destination})\n{yaml}"));
+            title => terminal.Prompt(new TextPrompt<string>(Markup.Escape(title)).AllowEmpty()),
+            text => terminal.WriteLine(text)));
         if (result is null)
         {
             return 1;

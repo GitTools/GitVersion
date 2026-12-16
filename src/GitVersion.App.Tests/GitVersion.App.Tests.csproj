@@ -11,6 +11,7 @@
         <ProjectReference Include="..\GitVersion.Telemetry\GitVersion.Telemetry.csproj" />
     </ItemGroup>
     <ItemGroup>
+        <None Include="../../schemas/7.0/GitVersion.configuration.json" Link="Fixtures/GitVersion.configuration.json" CopyToOutputDirectory="PreserveNewest" />
         <None Include="TestBuildFile.proj" />
         <None Update="Fixtures\OpenCli\schema.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>

@@ -60,10 +60,10 @@ public class ConfigurationInitIntegrationTests
     [Test]
     public void BackRebuildsPreviewAndRetainsDestination()
     {
-        var answers = new Queue<string>(["GitFlow/v1", "other.yml", "Back", "Back", "GitHubFlow/v1", "other.yml", "Create"]);
+        var answers = new Queue<string>(["Quick", "GitFlow/v1", "other.yml", "Back", "Back", "GitHubFlow/v1", "other.yml", "Create"]);
         var previews = new List<string>();
         var result = ConfigurationStarter.RunWizard(new ConfigurationResolver(new ConfigurationSerializer()),
-            ["default.yml", "other.yml"], (_, choices) =>
+            ["default.yml", "other.yml"], new WizardPrompts((_, choices) =>
             {
                 var answer = answers.Dequeue();
                 choices.ShouldContain(answer);
@@ -72,20 +72,27 @@ public class ConfigurationInitIntegrationTests
                     choices[0].ShouldBe(answer);
                 }
                 return answer;
-            }, (_, yaml) => previews.Add(yaml));
+            }, _ => throw new InvalidOperationException(), text =>
+            {
+                if (text.StartsWith("Preview", StringComparison.Ordinal))
+                {
+                    previews.Add(text);
+                }
+            }));
 
-        previews.ShouldBe(new[] { "workflow: GitFlow/v1\n", "workflow: GitHubFlow/v1\n" });
-        result.ShouldBe(new ConfigurationStarter.Candidate("other.yml", previews[1]));
+        previews.ShouldBe(new[] { "Preview (other.yml)\nworkflow: GitFlow/v1\n", "Preview (other.yml)\nworkflow: GitHubFlow/v1\n" });
+        result.ShouldBe(new ConfigurationStarter.Candidate("other.yml", "workflow: GitHubFlow/v1\n"));
         answers.ShouldBeEmpty();
     }
 
     [TestCase(0)]
     [TestCase(1)]
     [TestCase(2)]
+    [TestCase(3)]
     public void CancelReturnsNoCandidate(int step)
     {
         var result = ConfigurationStarter.RunWizard(new ConfigurationResolver(new ConfigurationSerializer()),
-            ["GitVersion.yml"], (_, choices) => step-- == 0 ? "Cancel" : choices[0], (_, _) => { });
+            ["GitVersion.yml"], new WizardPrompts((_, choices) => step-- == 0 ? "Cancel" : choices[0], _ => "", _ => { }));
         result.ShouldBeNull();
     }
 

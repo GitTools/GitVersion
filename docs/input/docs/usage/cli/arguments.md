@@ -124,10 +124,31 @@ GitVersion [path]
 
 ## Create configuration
 
-Run `gitversion config init` in a terminal to choose a workflow, select a destination
-and review the YAML. Choose **Back** to revise an answer or **Cancel** to leave
-without writing. The wizard offers `GitVersion.yml` when no configuration exists
-in the current directory. Use `--output` to choose another file.
+Run `gitversion config init` in a terminal and select a setup mode.
+
+| Mode | What you can change |
+| --- | --- |
+| **Quick** | Choose a workflow and keep its defaults. |
+| **Guided** | Customize the tag prefix, next version, deployment mode, main branch increment, feature label, commit message incrementing and CI build number. |
+| **Advanced** | Browse all v7 settings under `calculation` and `output`, including branch rules, ignore filters and merge message formats. |
+
+All modes show defaults for the selected workflow. Guided and Advanced show the
+inherited value and your override when you open a setting. Choose **Use inherited
+value** to remove an override. **Set null** writes an explicit null where supported.
+
+For example, to change how feature branches are labeled, choose **Advanced**,
+select a workflow, then choose **calculation**, **branches**, **Edit feature**
+and **label**. Enter a value such as `preview-{BranchName}`. Choose **Back** to
+return to the section list, then **Continue** to validate your settings.
+Use **Add entry** to define a named branch or merge message format. Enter lists
+as single-line YAML, for example `[main, develop]` or `['^docs/', '^tests/']`.
+
+Choose a destination and review the exact YAML before creating the file or
+printing it. Only the workflow and explicit overrides are saved. **Back** lets
+you revise an answer. Each mode and workflow keeps its own draft during the
+session. **Cancel** exits without writing. At text prompts, type `:back` or
+`:cancel`. The wizard offers `GitVersion.yml` when no configuration exists
+in the selected directory. Use `--output` to choose another file.
 
 For scripts and redirected streams, specify the workflow explicitly. Choose
 `GitFlow/v1`, `GitHubFlow/v1` or `TrunkBased/preview1` (preview).

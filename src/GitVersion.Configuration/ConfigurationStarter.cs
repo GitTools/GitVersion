@@ -27,40 +27,64 @@ internal static class ConfigurationStarter
 
     internal sealed record Candidate(string? Output, string Yaml);
 
-    internal static Candidate? RunWizard(ConfigurationResolver resolver, List<string> destinations,
-        Func<string, string[], string> choose, Action<string, string> preview)
+    internal static Candidate? RunWizard(ConfigurationResolver resolver, List<string> destinations, WizardPrompts ui)
     {
-        const string back = "Back";
-        const string cancel = "Cancel";
+        try
+        {
+            return Configure(resolver, destinations, ui);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private static Candidate? Configure(ConfigurationResolver resolver, List<string> destinations, WizardPrompts ui)
+    {
+        var modes = new List<string> { "Quick", "Guided", "Advanced" };
         var workflows = Workflows.ToList();
+        var drafts = new Dictionary<(string, string), ConfigurationWizard>();
         while (true)
         {
-            var workflow = Choose("Which workflow fits your team?", workflows, cancel);
-            if (workflow == cancel)
-            {
-                return null;
-            }
-
-            var yaml = Generate(workflow, resolver);
+            var mode = Choose("How would you like to set up GitVersion?", modes);
             while (true)
             {
-                var destination = Choose("Where should the configuration go?", destinations, back, cancel);
-                if (destination == cancel)
-                {
-                    return null;
-                }
-                if (destination == back)
+                var workflow = Choose("Which workflow fits your team?", workflows, "Back");
+                if (workflow == "Back")
                 {
                     break;
                 }
 
-                preview(destination, yaml);
-                var action = Choose("Apply this configuration?", [destination == Print ? "Print" : "Create"], back, cancel);
-                if (action == cancel)
+                if (!drafts.TryGetValue((mode, workflow), out var draft))
+                {
+                    draft = new ConfigurationWizard(workflow, resolver, ui);
+                    drafts.Add((mode, workflow), draft);
+                }
+                while (draft.Edit(mode) is { } yaml)
+                {
+                    if (Review(yaml) is { } result)
+                    {
+                        return result;
+                    }
+                    if (mode == "Quick")
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        Candidate? Review(string yaml)
+        {
+            while (true)
+            {
+                var destination = Choose("Where should the configuration go?", destinations, "Back");
+                if (destination == "Back")
                 {
                     return null;
                 }
-                if (action != back)
+                ui.Show($"Preview ({destination})\n{yaml}");
+                if (ui.Ask("Apply this configuration?", destination == Print ? "Print" : "Create", "Back") != "Back")
                 {
                     return new(destination == Print ? null : destination, yaml);
                 }
@@ -69,7 +93,7 @@ internal static class ConfigurationStarter
 
         string Choose(string title, List<string> choices, params string[] navigation)
         {
-            var selected = choose(title, [.. choices, .. navigation]);
+            var selected = ui.Ask(title, [.. choices, .. navigation]);
             if (choices.Remove(selected))
             {
                 choices.Insert(0, selected);
