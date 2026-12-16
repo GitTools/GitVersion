@@ -21,7 +21,7 @@ public class GitVersionAppTests
         var app = host.Services.GetRequiredService<GitVersionApp>();
         var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
         using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        await cancellation.CancelAsync();
 
         var originalError = Console.Error;
         var originalExitCode = SysEnv.ExitCode;
