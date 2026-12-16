@@ -275,6 +275,28 @@ does not mandate a full clone of the repository to determine the version.
 All the rest command line arguments can be passed via
 `GitVersion_CommandLineArguments` variable.
 
+### Multi-project and multi-targeted build deduplication
+
+By default, `GitVersion.MsBuild` uses MSBuild's cross-node target-result cache
+(via `tools/GitVersion.MsBuild.SharedCalculate.proj`, stripping common
+per-project and per-target-framework global properties) so that `gitversion.dll`
+runs once per unique repository root and tool-options combination across
+projects and target frameworks in a parallel (`/m`) build, passing the computed
+JSON variables in memory via MSBuild target outputs instead of writing
+per-project `obj/gitversion.json` files. Projects with a local `GitVersion.yml`
+stay scoped to their project directory, and projects with custom
+`GitVersion_CommandLineArguments` or an explicit custom `GitVersionOutputFile`
+automatically fall back to per-project file execution.
+
+To restore per-project, per-target-framework execution, set
+`GitVersionDeduplicateRun` to `false`:
+
+```xml
+<PropertyGroup>
+  <GitVersionDeduplicateRun>false</GitVersionDeduplicateRun>
+</PropertyGroup>
+```
+
 ## My Git repository requires authentication. What should I do?
 
 Set the environment variables `GITVERSION_REMOTE_USERNAME` and
