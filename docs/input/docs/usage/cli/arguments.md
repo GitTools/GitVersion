@@ -122,6 +122,25 @@ GitVersion [path]
                     GitVersion to not calculate your version as expected.
 ```
 
+## Create configuration
+
+Run `gitversion config init` in a terminal to choose a workflow, select a destination
+and review the YAML. Choose **Back** to revise an answer or **Cancel** to leave
+without writing. The wizard offers `GitVersion.yml` when no configuration exists
+in the current directory. Use `--output` to choose another file.
+
+For scripts and redirected streams, specify the workflow explicitly. Choose
+`GitFlow/v1`, `GitHubFlow/v1` or `TrunkBased/preview1` (preview).
+
+```shell
+gitversion config init --workflow GitHubFlow/v1
+gitversion config init --workflow GitHubFlow/v1 --output GitVersion.yml
+```
+
+The first command prints YAML to stdout. The second writes a file and fails if
+it exists. Add `--force` only when you intend to replace the entire file,
+including any comments and custom settings.
+
 ## Validate configuration
 
 Validate a candidate with the established v7 POSIX CLI before inspecting effective settings:

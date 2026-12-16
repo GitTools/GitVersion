@@ -50,6 +50,7 @@
     <PackageVersion Include="NuGet.Frameworks" Version="8.0.1" />
     <PackageVersion Include="SharpYaml" Version="3.18.0" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
+    <PackageVersion Include="Spectre.Console" Version="0.57.2" />
     <PackageVersion Include="System.CommandLine" Version="3.0.1" />
     <PackageVersion Include="System.IO.Abstractions" Version="23.1.1" />
   </ItemGroup>
