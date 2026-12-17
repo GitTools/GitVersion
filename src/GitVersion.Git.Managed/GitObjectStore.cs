@@ -157,28 +157,9 @@ internal sealed class GitObjectStore : IDisposable
             return true;
         }
 
-        foreach (var name in this.packNames.Value)
-        {
-            if (GetPack(name).ContainsObject(id))
-            {
-                return true;
-            }
-        }
-
-        if (File.Exists(LooseObjectPath(id)))
-        {
-            return true;
-        }
-
-        foreach (var alternate in this.alternates)
-        {
-            if (alternate.ContainsObject(id))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return this.packNames.Value.Any(name => GetPack(name).ContainsObject(id))
+            || File.Exists(LooseObjectPath(id))
+            || this.alternates.Any(alternate => alternate.ContainsObject(id));
     }
 
     private string LooseObjectPath(GitObjectId id)

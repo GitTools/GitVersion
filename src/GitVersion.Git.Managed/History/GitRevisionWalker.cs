@@ -709,9 +709,9 @@ internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet
             return node;
         }
 
-        private void Parse(WalkNode node) => Parse(node, required: false);
-
         private void ParseParent(WalkNode node) => Parse(node, required: true);
+
+        private void Parse(WalkNode node) => Parse(node, required: false);
 
         private void Parse(WalkNode node, bool required)
         {

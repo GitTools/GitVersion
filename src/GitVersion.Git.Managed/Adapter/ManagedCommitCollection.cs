@@ -147,46 +147,51 @@ internal sealed class ManagedCommitCollection : ICommitCollection, IReachableCom
             return null;
         }
 
-        var pending = new PriorityQueue<GitObjectId, long>();
-        var states = new Dictionary<GitObjectId, bool>();
-        var visible = 0;
-        var commits = new List<ICommit>();
-        if (!Enqueue(tip.ObjectId, false) || (source is ManagedCommit start && !Enqueue(start.ObjectId, true)))
-        {
-            return null;
-        }
+        return new IncrementWalk(session, graph, excludedShas).Run(tip, source as ManagedCommit);
+    }
 
-        // All children precede their parents. By the time we pop a commit, any
-        // reachable tag or base that hides it has already propagated its state.
-        while (visible > 0)
+    private sealed class IncrementWalk(ManagedRepositorySession session, GitCommitGraphIndex graph, IReadOnlySet<string> excludedShas)
+    {
+        private readonly PriorityQueue<GitObjectId, long> pending = new();
+        private readonly Dictionary<GitObjectId, bool> states = [];
+        private int visible;
+
+        public IReadOnlyList<ICommit>? Run(ManagedCommit tip, ManagedCommit? source)
         {
-            var id = pending.Dequeue();
-            var hidden = states[id];
-            if (!hidden)
+            if (!Enqueue(tip.ObjectId, false) || (source is not null && !Enqueue(source.ObjectId, true)))
             {
-                visible--;
-                commits.Add(session.TryGetWalkCommit(id)!);
+                return null;
             }
 
-            foreach (var parent in graph.TryGetEntry(id)!.Parents)
+            // Children precede their parents, so all exclusions have propagated by dequeue time.
+            var commits = new List<ICommit>();
+            while (this.visible > 0)
             {
-                if (!Enqueue(parent, hidden))
+                var id = this.pending.Dequeue();
+                var hidden = this.states[id];
+                if (!hidden)
+                {
+                    this.visible--;
+                    commits.Add(session.TryGetWalkCommit(id)!);
+                }
+
+                if (graph.TryGetEntry(id)!.Parents.Any(parent => !Enqueue(parent, hidden)))
                 {
                     return null;
                 }
             }
+
+            return commits;
         }
 
-        return commits;
-
-        bool Enqueue(GitObjectId id, bool hidden)
+        private bool Enqueue(GitObjectId id, bool hidden)
         {
-            if (states.TryGetValue(id, out var wasHidden))
+            if (this.states.TryGetValue(id, out var wasHidden))
             {
                 if (hidden && !wasHidden)
                 {
-                    states[id] = true;
-                    visible--;
+                    this.states[id] = true;
+                    this.visible--;
                 }
 
                 return true;
@@ -194,17 +199,17 @@ internal sealed class ManagedCommitCollection : ICommitCollection, IReachableCom
 
             // Long ranges are cheaper to project once and share across base versions.
             const int searchLimit = 1024;
-            if (states.Count >= searchLimit || graph.TryGetEntry(id) is not { } entry || !session.ObjectStore.ContainsObject(id))
+            if (this.states.Count >= searchLimit || graph.TryGetEntry(id) is not { } entry || !session.ObjectStore.ContainsObject(id))
             {
                 return false;
             }
 
             hidden |= excludedShas.Contains(id.ToString());
-            states.Add(id, hidden);
-            pending.Enqueue(id, -(long)entry.Generation);
+            this.states.Add(id, hidden);
+            this.pending.Enqueue(id, -(long)entry.Generation);
             if (!hidden)
             {
-                visible++;
+                this.visible++;
             }
 
             return true;
@@ -225,6 +230,31 @@ internal sealed class ManagedCommitCollection : ICommitCollection, IReachableCom
             yield break;
         }
 
+        var options = CreateWalkOptions(session);
+        if (options.Include.Count == 0)
+        {
+            yield break;
+        }
+
+        // FirstOrDefault can stop here. If the caller filters out the tip, resume
+        // with the normal walk so equal dates and clock skew keep their ordering.
+        var emitTip = options.Sort == GitRevisionSortStrategies.Time && options.Include.Count == 1
+            && options.Exclude.Count == 0 && session.Walker.Graph?.IsLatest(options.Include[0]) == true;
+        if (emitTip)
+        {
+            yield return session.GetCommit(options.Include[0]);
+        }
+
+        var commits = session.Walker.Walk(options);
+        this.cached = (session, commits);
+        for (var i = emitTip ? 1 : 0; i < commits.Count; i++)
+        {
+            yield return session.TryGetWalkCommit(commits[i]) ?? session.GetCommit(commits[i]);
+        }
+    }
+
+    private GitRevisionWalkOptions CreateWalkOptions(ManagedRepositorySession session)
+    {
         var options = new GitRevisionWalkOptions
         {
             Sort = this.sort,
@@ -251,26 +281,7 @@ internal sealed class ManagedCommitCollection : ICommitCollection, IReachableCom
             options.Exclude.Add(id);
         }
 
-        if (options.Include.Count == 0)
-        {
-            yield break;
-        }
-
-        // FirstOrDefault can stop here. If the caller filters out the tip, resume
-        // with the normal walk so equal dates and clock skew keep their ordering.
-        var emitTip = options.Sort == GitRevisionSortStrategies.Time && options.Include.Count == 1
-            && options.Exclude.Count == 0 && session.Walker.Graph?.IsLatest(options.Include[0]) == true;
-        if (emitTip)
-        {
-            yield return session.GetCommit(options.Include[0]);
-        }
-
-        var commits = session.Walker.Walk(options);
-        this.cached = (session, commits);
-        for (var i = emitTip ? 1 : 0; i < commits.Count; i++)
-        {
-            yield return session.TryGetWalkCommit(commits[i]) ?? session.GetCommit(commits[i]);
-        }
+        return options;
     }
 
     private static GitObjectId? ResolveCommitish(ICommitish? item) =>

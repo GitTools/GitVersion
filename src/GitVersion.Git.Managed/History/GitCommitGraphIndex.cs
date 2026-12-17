@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
@@ -112,8 +113,12 @@ internal sealed class GitCommitGraphIndex(byte[] data, int fanout, int lookup, i
             return null;
         }
 
-        ImmutableArray<GitObjectId> parents = first == NoParent ? []
-            : second == NoParent ? [ObjectId(first)] : [ObjectId(first), ObjectId(second)];
+        ImmutableArray<GitObjectId> parents = (first, second) switch
+        {
+            (NoParent, _) => [],
+            (_, NoParent) => [ObjectId(first)],
+            _ => [ObjectId(first), ObjectId(second)]
+        };
         return new(generation, ReadTime(data, offset + 8), parents);
     }
 
@@ -140,7 +145,7 @@ internal sealed class GitCommitGraphIndex(byte[] data, int fanout, int lookup, i
 
         var entryCount = data[6];
         var tableEnd = headerSize + (entryCount + 1) * entrySize;
-        if (tableEnd > trailer || !SHA1.HashData(data.AsSpan(0, trailer)).AsSpan().SequenceEqual(data.AsSpan(trailer)))
+        if (tableEnd > trailer || !HasValidChecksum(data, trailer))
         {
             return null;
         }
@@ -175,19 +180,29 @@ internal sealed class GitCommitGraphIndex(byte[] data, int fanout, int lookup, i
             return null;
         }
 
+        return ValidFanout(data, fanout.Start, count) ? new(data, fanout.Start, lookup.Start, commits.Start) : null;
+    }
+
+    [SuppressMessage("Critical Security Hotspot", "S4790:Using weak hashing algorithms is security-sensitive",
+        Justification = "Git commit-graph hash version 1 mandates SHA-1 for its file integrity checksum.")]
+    private static bool HasValidChecksum(byte[] data, int trailer) =>
+        SHA1.HashData(data.AsSpan(0, trailer)).AsSpan().SequenceEqual(data.AsSpan(trailer));
+
+    private static bool ValidFanout(byte[] data, int start, uint count)
+    {
         uint previous = 0;
         for (var bucket = 0; bucket < 256; bucket++)
         {
-            var current = ReadUInt32(data, fanout.Start + bucket * 4);
+            var current = ReadUInt32(data, start + bucket * 4);
             if (current < previous || current > count)
             {
-                return null;
+                return false;
             }
 
             previous = current;
         }
 
-        return new(data, fanout.Start, lookup.Start, commits.Start);
+        return true;
     }
 
     private static uint ReadUInt32(byte[] data, int offset) =>
