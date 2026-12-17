@@ -140,6 +140,40 @@ public class ConfigurationEditTests
         File.GetUnixFileMode(file).ShouldBe(mode);
     }
 
+    [Test]
+    public void RetargetingSymlinkDuringPreviewDoesNotRedirectSave()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("Creating symlinks requires additional permissions on Windows.");
+        }
+
+        var first = Path.Combine(this.directory.FullName, "first.yml");
+        var second = Path.Combine(this.directory.FullName, "second.yml");
+        const string original = "workflow: GitFlow/v1";
+        File.WriteAllText(first, original);
+        File.WriteAllText(second, original);
+        var link = Path.Combine(this.directory.FullName, "GitVersion.yml");
+        File.CreateSymbolicLink(link, first);
+        var prompts = Answers("Guided", "output.update-build-number", "false", "Continue", "Save") with
+        {
+            Show = text =>
+            {
+                if (text.StartsWith("Preview", StringComparison.Ordinal))
+                {
+                    File.Delete(link);
+                    File.CreateSymbolicLink(link, second);
+                }
+            }
+        };
+
+        Edit(prompts, this.directory.FullName).ShouldBe(0);
+
+        File.ReadAllText(first).ShouldContain("update-build-number: false");
+        File.ReadAllText(second).ShouldBe(original);
+        File.ReadAllText(link).ShouldBe(original);
+    }
+
     [TestCase("# external change")]
     [TestCase("workflow: GitHubFlow/v2")]
     public void RejectsExternalChangesAfterPreview(string replacement)

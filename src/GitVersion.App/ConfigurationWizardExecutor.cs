@@ -63,6 +63,8 @@ internal sealed class ConfigurationWizardExecutor(
             throw new WarningException("Configuration file not found. Specify an existing file with --config or use config init.");
         }
 
+        // Bind the preview and save to the same target even if a link is redirected.
+        path = fileSystem.File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
         var bytes = fileSystem.File.ReadAllBytes(path);
         using var reader = new StreamReader(new MemoryStream(bytes));
         var original = reader.ReadToEnd();
