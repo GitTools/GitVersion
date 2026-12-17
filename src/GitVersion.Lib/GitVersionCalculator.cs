@@ -7,13 +7,15 @@ using GitVersion.VersionCalculation.Caching;
 namespace GitVersion.Lib;
 
 /// <summary>Calculates GitVersion variables for a local working tree without launching Git or the CLI.</summary>
+/// <remarks>Sha identifies the commit selected after applying ignore rules, which can be an ancestor of HEAD.
+/// UncommittedChanges describes the working tree relative to the checked-out tip.</remarks>
 public static class GitVersionCalculator
 {
-    /// <summary>Calculates the version at HEAD without fetching, normalizing or writing a cache.</summary>
+    /// <summary>Calculates the version starting from HEAD without fetching, normalizing or writing a cache.</summary>
     /// <param name="repositoryPath">An existing directory in a non-shallow working tree.</param>
     public static GitVersionVariables Calculate(string repositoryPath) => Calculate(repositoryPath, null);
 
-    /// <summary>Calculates the version at HEAD using the specified configuration file.</summary>
+    /// <summary>Calculates the version starting from HEAD using the specified configuration file.</summary>
     /// <param name="repositoryPath">An existing directory in a non-shallow working tree.</param>
     /// <param name="configPath">An absolute or repository-root-relative configuration file, or null for discovery.</param>
     public static GitVersionVariables Calculate(string repositoryPath, string? configPath) =>
@@ -23,7 +25,7 @@ public static class GitVersionCalculator
             ConfigurationInfo = { ConfigurationFile = configPath }
         });
 
-    /// <summary>Calculates the version at local HEAD without modifying the supplied options.</summary>
+    /// <summary>Calculates the version starting from local HEAD without modifying the supplied options.</summary>
     /// <remarks>Uses the working directory, configuration file, overrides and branch filtering.
     /// Fetching, normalization, disk caching and output generation are always disabled.</remarks>
     public static GitVersionVariables Calculate(GitVersionOptions options)

@@ -17,6 +17,22 @@ public class GitVersionCalculatorTests
     }
 
     [Test]
+    public void IgnoredTipReportsTheCalculationCommitAndCurrentWorkingTreeStatus()
+    {
+        using var fixture = new EmptyRepositoryFixture();
+        var parent = fixture.MakeATaggedCommit("1.2.3");
+        var tip = fixture.MakeACommit();
+        File.WriteAllText(Path.Combine(fixture.RepositoryPath, "GitVersion.yml"),
+            $"calculation:\n  ignore:\n    sha: [{tip}]");
+
+        var result = GitVersionCalculator.Calculate(fixture.RepositoryPath);
+
+        result.Sha.ShouldBe(parent);
+        result.UncommittedChanges.ShouldBe("1");
+        fixture.Repository.Head.Tip.Sha.ShouldBe(tip);
+    }
+
+    [Test]
     public void OptionsOverrideTheSelectedFileForOneCalculation()
     {
         using var fixture = new EmptyRepositoryFixture();

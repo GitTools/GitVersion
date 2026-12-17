@@ -74,7 +74,12 @@ have no effect.
 
 ## Local calculation
 
-Each call reads the current HEAD, local history, tags and working tree status.
+Calculation starts from local HEAD. `Sha` identifies the commit GitVersion
+selects after applying the configuration’s ignore rules. If the tip is ignored,
+`Sha` can identify an ancestor. `UncommittedChanges` still describes the current
+working tree relative to the checked-out tip. Read HEAD directly if you need
+the exact commit being built.
+
 Detached HEAD follows the local CLI's branch inference. CI branch hints do not
 override HEAD. Configuration formats can still read environment variables.
 
