@@ -44,6 +44,114 @@ public class ConfigurationInitIntegrationTests
         this.directory.GetFiles().ShouldBeEmpty();
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void WizardOffersFileOnlyWhenRootHasNoConfiguration(bool configured)
+    {
+        this.directory.CreateSubdirectory(".git");
+        var child = this.directory.CreateSubdirectory("child");
+        var rootFile = Path.Combine(this.directory.FullName, ".GitVersion.yaml");
+        if (configured)
+        {
+            File.WriteAllText(rootFile, "{}");
+        }
+
+        using var host = CliHost.CreateCliHostBuilder(["config", "init"]).Build();
+        var executor = host.Services.GetRequiredService<ConfigurationInitExecutor>();
+        var messages = new List<string>();
+        string[] destinations = [];
+        var prompts = new WizardPrompts((_, choices) =>
+        {
+            if (choices.Contains(ConfigurationStarter.Print))
+            {
+                destinations = choices;
+                return "Cancel";
+            }
+            return choices[0];
+        }, _ => throw new InvalidOperationException(), messages.Add);
+
+        executor.RunWizard(prompts, child.FullName, null).ShouldBe(1);
+        destinations.ShouldContain(ConfigurationStarter.Print);
+        destinations.Contains(Path.Combine(child.FullName, "GitVersion.yml")).ShouldBe(!configured);
+        messages.Any(message => message.Contains(rootFile, StringComparison.Ordinal)).ShouldBe(configured);
+        child.GetFiles().ShouldBeEmpty();
+    }
+
+    [Test]
+    public void WizardRechecksRootConfigurationAfterPreview()
+    {
+        this.directory.CreateSubdirectory(".git");
+        var child = this.directory.CreateSubdirectory("child");
+        var rootFile = Path.Combine(this.directory.FullName, "GitVersion.yml");
+        using var host = CliHost.CreateCliHostBuilder(["config", "init"]).Build();
+        var executor = host.Services.GetRequiredService<ConfigurationInitExecutor>();
+        var prompts = new WizardPrompts((_, choices) =>
+        {
+            if (choices.Contains("Create"))
+            {
+                File.WriteAllText(rootFile, "{}");
+            }
+            return choices[0];
+        }, _ => throw new InvalidOperationException(), _ => { });
+
+        var error = Should.Throw<WarningException>(() => executor.RunWizard(prompts, child.FullName, null));
+
+        error.Message.ShouldContain(rootFile);
+        child.GetFiles().ShouldBeEmpty();
+    }
+
+    [TestCase("GitVersion.yml", "GitVersion.yml")]
+    [TestCase("GitVersion.yaml", ".GitVersion.yml")]
+    [TestCase(".GitVersion.yml", "GitVersion.yaml")]
+    [TestCase(".GitVersion.yaml", ".gitversion.YAML")]
+    public void CannotCreateConflictingConfigurationBelowRepositoryRoot(string rootName, string outputName)
+    {
+        this.directory.CreateSubdirectory(".git");
+        var child = this.directory.CreateSubdirectory("src/app");
+        var rootFile = Path.Combine(this.directory.FullName, rootName);
+        File.WriteAllText(rootFile, "workflow: GitFlow/v1");
+
+        var result = Execute($"config init --workflow GitHubFlow/v1 --output {outputName}", child.FullName);
+
+        result.ExitCode.ShouldBe(1, result.Output);
+        result.StandardError!.ShouldContain(rootName);
+        result.StandardOutput.ShouldBeEmpty();
+        child.GetFiles().ShouldBeEmpty();
+        File.ReadAllText(rootFile).ShouldBe("workflow: GitFlow/v1");
+        Execute("config validate", child.FullName).ExitCode.ShouldBe(0);
+    }
+
+    [Test]
+    public void CustomOutputAndStdoutDoNotInterfereWithRootDiscovery()
+    {
+        this.directory.CreateSubdirectory(".git");
+        var child = this.directory.CreateSubdirectory("child");
+        File.WriteAllText(Path.Combine(this.directory.FullName, "GitVersion.yml"), "workflow: GitFlow/v1");
+
+        const string command = "config init --workflow GitHubFlow/v1";
+        Execute(command, child.FullName).StandardOutput!.TrimEnd().ShouldBe("workflow: GitHubFlow/v1");
+        Execute(command + " --output child/candidate.yml").ExitCode.ShouldBe(0);
+        File.ReadAllText(Path.Combine(child.FullName, "candidate.yml")).ShouldContain("GitHubFlow/v1");
+        Execute(command + " --output child/GitVersion.yml --force").ExitCode.ShouldBe(1);
+        child.GetFiles().Length.ShouldBe(1);
+        Execute("config validate", child.FullName).ExitCode.ShouldBe(0);
+    }
+
+    [Test]
+    public void NestedRepositoryUsesItsOwnRoot()
+    {
+        this.directory.CreateSubdirectory(".git");
+        File.WriteAllText(Path.Combine(this.directory.FullName, "GitVersion.yml"), "{}");
+        var nested = this.directory.CreateSubdirectory("nested");
+        nested.CreateSubdirectory(".git");
+        var child = nested.CreateSubdirectory("child");
+
+        var result = Execute("config init --workflow GitFlow/v1 --output GitVersion.yml", child.FullName);
+
+        result.ExitCode.ShouldBe(0, result.Output);
+        Execute("config validate", child.FullName).ExitCode.ShouldBe(0);
+    }
+
     [Test]
     public void RequiresForceToReplaceExistingFile()
     {
@@ -96,7 +204,7 @@ public class ConfigurationInitIntegrationTests
         result.ShouldBeNull();
     }
 
-    private ExecutionResults Execute(string command) =>
-        GitVersionHelper.ExecuteIn(this.directory.FullName, " " + command, false,
+    private ExecutionResults Execute(string command, string? workingDirectory = null) =>
+        GitVersionHelper.ExecuteIn(workingDirectory ?? this.directory.FullName, " " + command, false,
             new("GITVERSION_CONFIGURATION_VERSION", "v7"), new("GITVERSION_ARGUMENT_PARSER_VERSION", "v7"));
 }

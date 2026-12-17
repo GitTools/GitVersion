@@ -148,7 +148,10 @@ printing it. Only the workflow and explicit overrides are saved. **Back** lets
 you revise an answer. Each mode and workflow keeps its own draft during the
 session. **Cancel** exits without writing. At text prompts, type `:back` or
 `:cancel`. The wizard offers `GitVersion.yml` when no configuration exists
-in the selected directory. Use `--output` to choose another file.
+in the selected directory or the repository root. If the root already has a
+configuration, choose **Print to stdout** or use a custom filename such as
+`--output candidate.yml`. This keeps automatic discovery unambiguous. The same
+check applies to scripted writes, even with `--force`.
 
 For scripts and redirected streams, specify the workflow explicitly. Choose
 `GitFlow/v1`, `GitHubFlow/v1` or `TrunkBased/preview1` (preview).

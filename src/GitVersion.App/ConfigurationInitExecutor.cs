@@ -1,5 +1,7 @@
 using System.IO.Abstractions;
 using GitVersion.Configuration;
+using GitVersion.Extensions;
+using GitVersion.Helpers;
 using Spectre.Console;
 
 namespace GitVersion;
@@ -33,7 +35,7 @@ internal sealed class ConfigurationInitExecutor(
                 throw new WarningException("A terminal is required. Try gitversion config init --workflow GitHubFlow/v1.");
             }
 
-            return RunWizard(terminal, directory, output);
+            return RunWizard(CreatePrompts(terminal), directory, output);
         }
 
         var yaml = ConfigurationStarter.Generate(request.Workflow, resolver);
@@ -47,10 +49,11 @@ internal sealed class ConfigurationInitExecutor(
         return !string.IsNullOrWhiteSpace(ci) && ci != "0" && !string.Equals(ci, "false", StringComparison.OrdinalIgnoreCase);
     }
 
-    private int RunWizard(IAnsiConsole terminal, string directory, string? output)
+    internal int RunWizard(WizardPrompts prompts, string directory, string? output)
     {
         var file = output ?? Path.Combine(directory, ConfigurationFileLocator.DefaultFileName);
         var existing = output is null ? locator.GetConfigurationFile(directory) : null;
+        existing ??= FindRootConflict(file);
         var destinations = new List<string>();
         if (existing is null && !fileSystem.File.Exists(file))
         {
@@ -58,7 +61,7 @@ internal sealed class ConfigurationInitExecutor(
         }
         else
         {
-            terminal.WriteLine($"Configuration already exists at {existing ?? file}. Use --output with a new path.");
+            prompts.Show($"Configuration already exists at {existing ?? file}. Use --output with a custom name such as candidate.yml.");
         }
         if (output is null)
         {
@@ -69,7 +72,18 @@ internal sealed class ConfigurationInitExecutor(
             return 1;
         }
 
-        var result = ConfigurationStarter.RunWizard(resolver, destinations, new WizardPrompts(
+        var result = ConfigurationStarter.RunWizard(resolver, destinations, prompts);
+        if (result is null)
+        {
+            return 1;
+        }
+
+        Write(result.Output, result.Yaml, false);
+        return 0;
+    }
+
+    private static WizardPrompts CreatePrompts(IAnsiConsole terminal) =>
+        new(
             (title, choices) => terminal.Prompt(new SelectionPrompt<string>().Title(Markup.Escape(title)).PageSize(12).WrapAround()
                 .UseConverter(value => ConfigurationStarter.Presets.TryGetValue(value, out var preset)
                     ? $"{value} — {preset.Description}" : value switch
@@ -88,14 +102,20 @@ internal sealed class ConfigurationInitExecutor(
                     })
                 .AddChoices(choices)),
             title => terminal.Prompt(new TextPrompt<string>(Markup.Escape(title)).AllowEmpty()),
-            text => terminal.WriteLine(text)));
-        if (result is null)
+            text => terminal.WriteLine(text));
+
+    private string? FindRootConflict(string output)
+    {
+        if (!ConfigurationFileLocator.IsSupportedFileName(Path.GetFileName(output)))
         {
-            return 1;
+            return null;
         }
 
-        Write(result.Output, result.Yaml, false);
-        return 0;
+        // Discovery uses the output directory, which can differ from --target-path.
+        var directory = Path.GetDirectoryName(output)!;
+        var root = fileSystem.FindGitDir(directory)?.WorkingTreeDirectory;
+        return root is null || FileSystemHelper.Path.Equal(directory, root)
+            ? null : locator.GetConfigurationFile(root);
     }
 
     private void Write(string? output, string yaml, bool force)
@@ -110,6 +130,12 @@ internal sealed class ConfigurationInitExecutor(
         if (!force && fileSystem.File.Exists(path))
         {
             throw new WarningException($"The output file '{path}' already exists. Use --force to replace it.");
+        }
+
+        // Recheck after the interactive preview and cover scripted writes too.
+        if (FindRootConflict(path) is { } existing)
+        {
+            throw new WarningException($"Creating '{path}' would make configuration discovery ambiguous with '{existing}'. Use --output with a custom name such as candidate.yml.");
         }
 
         var temporary = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.tmp");
