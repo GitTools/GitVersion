@@ -113,9 +113,10 @@ Run from the root so the CLI discovers the same configuration file.
 
 ## Handle calculation errors
 
-If you specify a configuration file, a missing file is an error. Catch
-`FileNotFoundException` separately to report the path. For example, in a
-console application you can return a nonzero exit code on failure.
+If you specify a configuration file, GitVersion requires it to exist.
+A missing file raises `FileNotFoundException` and a missing parent directory
+raises `DirectoryNotFoundException`. Both derive from `IOException`. This console
+example reports the error and returns a nonzero exit code in either case.
 
 ```csharp
 using GitVersion;
@@ -127,9 +128,9 @@ try
     Console.WriteLine(version.FullSemVer);
     return 0;
 }
-catch (FileNotFoundException error)
+catch (IOException error)
 {
-    Console.Error.WriteLine($"Missing file: {error.FileName}");
+    Console.Error.WriteLine(error.Message);
 }
 catch (SharpYaml.YamlException error)
 {
