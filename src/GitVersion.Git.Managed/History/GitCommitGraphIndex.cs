@@ -1,7 +1,7 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 
 namespace GitVersion.Git;
