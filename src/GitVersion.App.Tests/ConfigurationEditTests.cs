@@ -190,7 +190,7 @@ public class ConfigurationEditTests
             return;
         }
 
-        var file = new FileInfo(Path.Combine(this.directory.FullName, "GitVersion.yml"));
+        var file = new FileInfo(Path.Combine(this.directory.FullName, "GitVersion édition.yml"));
         var original = "workflow: GitFlow/v1"u8.ToArray();
         File.WriteAllBytes(file.FullName, original);
         var security = file.GetAccessControl();
@@ -201,6 +201,7 @@ public class ConfigurationEditTests
 
         ConfigurationFileWriter.Replace(file.FullName, original, staged => staged.Write("workflow: GitHubFlow/v1"u8));
 
+        File.ReadAllText(file.FullName).ShouldBe("workflow: GitHubFlow/v1");
         file.GetAccessControl().GetSecurityDescriptorSddlForm(sections).ShouldBe(expected);
     }
 
