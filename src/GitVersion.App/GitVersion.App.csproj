@@ -6,6 +6,7 @@
         <AssemblyName>gitversion</AssemblyName>
         <PlatformTarget>AnyCPU</PlatformTarget>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <PublishAot Condition="'$(PublishAot)' == ''">true</PublishAot>
         <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
         <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>

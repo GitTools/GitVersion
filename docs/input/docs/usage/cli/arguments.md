@@ -183,7 +183,11 @@ override. Other explicit settings stay in the file, including values equal to
 workflow defaults. An omitted workflow stays omitted.
 
 Choose **Continue** to validate and preview the YAML, then **Save** to replace
-the selected file. Saving rewrites the YAML and removes comments and original
+the selected file. The editor stages the complete YAML in the same directory
+and atomically replaces the selected file. It requires permission to create
+files there and preserve the original owner, group and access permissions.
+A symbolic link continues to point to the edited target. Other hard links
+still refer to the previous file. Saving removes comments and original
 formatting. **Back** returns to the editor. Cancelling or making no changes
 leaves the original file untouched. If the file changes before saving, reopen
 it and reapply your changes. To start from a different workflow, use

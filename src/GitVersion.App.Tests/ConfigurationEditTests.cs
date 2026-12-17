@@ -1,3 +1,4 @@
+using System.Security.AccessControl;
 using GitVersion.Configuration;
 using GitVersion.Testing.Extensions;
 using LibGit2Sharp;
@@ -116,6 +117,93 @@ public class ConfigurationEditTests
         child.GetFiles().ShouldBeEmpty();
     }
 
+    [Test]
+    public void AtomicSaveKeepsOldReadersOnTheCompleteOriginal()
+    {
+        var path = Path.Combine(this.directory.FullName, "GitVersion.yml");
+        var original = "workflow: GitHubFlow/v1\ncalculation:\n  label: old\n"u8.ToArray();
+        File.WriteAllBytes(path, original);
+        using var reader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+        ConfigurationFileWriter.Replace(path, original, staged =>
+        {
+            staged.Write("workflow: "u8);
+            staged.Flush();
+            using var during = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var snapshot = new MemoryStream();
+            during.CopyTo(snapshot);
+            snapshot.ToArray().ShouldBe(original);
+            staged.Write("GitFlow/v1"u8);
+        });
+
+        using var previous = new MemoryStream();
+        reader.CopyTo(previous);
+        previous.ToArray().ShouldBe(original);
+        File.ReadAllText(path).ShouldBe("workflow: GitFlow/v1");
+        this.directory.GetFiles().Length.ShouldBe(1);
+    }
+
+    [Test]
+    public void FailedStagingLeavesOriginalIntactAndRemovesTemporaryFile()
+    {
+        var path = Path.Combine(this.directory.FullName, "GitVersion.yml");
+        var original = "workflow: GitFlow/v1"u8.ToArray();
+        File.WriteAllBytes(path, original);
+
+        var error = Should.Throw<IOException>(() => ConfigurationFileWriter.Replace(path, original, staged =>
+        {
+            staged.Write("partial"u8);
+            staged.Flush();
+            throw new IOException("Simulated write failure");
+        }));
+
+        error.Message.ShouldBe("Simulated write failure");
+        File.ReadAllBytes(path).ShouldBe(original);
+        this.directory.GetFiles().Length.ShouldBe(1);
+    }
+
+    [Test]
+    public void ReplacementWhileStagingIsNotOverwritten()
+    {
+        var path = Path.Combine(this.directory.FullName, "GitVersion.yml");
+        var original = "workflow: GitFlow/v1"u8.ToArray();
+        File.WriteAllBytes(path, original);
+        var other = Path.Combine(this.directory.FullName, "external.yml");
+        File.WriteAllText(other, "workflow: GitHubFlow/v1");
+
+        Should.Throw<WarningException>(() => ConfigurationFileWriter.Replace(path, original, staged =>
+        {
+            staged.Write("workflow: TrunkBased/preview1"u8);
+            File.Move(other, path, overwrite: true);
+        })).Message.ShouldContain("changed");
+
+        File.ReadAllText(path).ShouldBe("workflow: GitHubFlow/v1");
+        this.directory.GetFiles().Length.ShouldBe(1);
+    }
+
+    [Test]
+    public void WindowsSaveKeepsOwnerGroupAndProtectedAccessRules()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("Windows file security requires Windows.");
+            return;
+        }
+
+        var file = new FileInfo(Path.Combine(this.directory.FullName, "GitVersion.yml"));
+        var original = "workflow: GitFlow/v1"u8.ToArray();
+        File.WriteAllBytes(file.FullName, original);
+        var security = file.GetAccessControl();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: true);
+        file.SetAccessControl(security);
+        const AccessControlSections sections = AccessControlSections.Owner | AccessControlSections.Group | AccessControlSections.Access;
+        var expected = file.GetAccessControl().GetSecurityDescriptorSddlForm(sections);
+
+        ConfigurationFileWriter.Replace(file.FullName, original, staged => staged.Write("workflow: GitHubFlow/v1"u8));
+
+        file.GetAccessControl().GetSecurityDescriptorSddlForm(sections).ShouldBe(expected);
+    }
+
     [TestCase(UnixFileMode.UserRead | UnixFileMode.UserWrite)]
     [TestCase(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite)]
     public void SavesThroughSymlinkPreservingUnixPermissions(UnixFileMode mode)
@@ -129,6 +217,8 @@ public class ConfigurationEditTests
         var file = Path.Combine(this.directory.FullName, "private.yml");
         File.WriteAllText(file, "workflow: GitFlow/v1");
         File.SetUnixFileMode(file, mode);
+        using var before = File.OpenHandle(file, share: FileShare.ReadWrite | FileShare.Delete);
+        var owner = UnixFilePermissions.GetOwner(before);
         var link = Path.Combine(this.directory.FullName, "GitVersion.yml");
         File.CreateSymbolicLink(link, file);
 
@@ -138,6 +228,8 @@ public class ConfigurationEditTests
         File.ResolveLinkTarget(link, true)!.FullName.ShouldBe(file);
         File.ReadAllText(file).ShouldContain("update-build-number: false");
         File.GetUnixFileMode(file).ShouldBe(mode);
+        using var after = File.OpenHandle(file);
+        UnixFilePermissions.GetOwner(after).ShouldBe(owner);
     }
 
     [Test]

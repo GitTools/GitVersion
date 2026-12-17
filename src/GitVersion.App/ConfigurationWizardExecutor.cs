@@ -75,7 +75,7 @@ internal sealed class ConfigurationWizardExecutor(
         }
         if (yaml != original)
         {
-            SaveEdit(path, yaml, bytes);
+            ConfigurationFileWriter.Replace(path, bytes, stream => stream.Write(System.Text.Encoding.UTF8.GetBytes(yaml)));
         }
         return 0;
     }
@@ -188,40 +188,5 @@ internal sealed class ConfigurationWizardExecutor(
                 fileSystem.File.Delete(temporary);
             }
         }
-    }
-
-    private void SaveEdit(string path, string yaml, byte[] original)
-    {
-        // Keep the existing file's owner, group, ACLs and links. Replacing it
-        // with a temporary file can grant access through inherited permissions.
-        using var stream = fileSystem.File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        if (stream.Length != original.Length)
-        {
-            throw new WarningException("The configuration changed during editing. Reopen it before saving.");
-        }
-        var current = new byte[original.Length];
-        stream.ReadExactly(current);
-        if (!current.AsSpan().SequenceEqual(original))
-        {
-            throw new WarningException("The configuration changed during editing. Reopen it before saving.");
-        }
-
-        try
-        {
-            WriteContents(stream, System.Text.Encoding.UTF8.GetBytes(yaml));
-        }
-        catch (IOException)
-        {
-            WriteContents(stream, original);
-            throw;
-        }
-    }
-
-    private static void WriteContents(Stream stream, byte[] contents)
-    {
-        stream.Position = 0;
-        stream.Write(contents);
-        stream.SetLength(contents.Length);
-        stream.Flush();
     }
 }
