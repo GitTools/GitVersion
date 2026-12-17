@@ -2,23 +2,44 @@ namespace GitVersion.Configuration;
 
 internal static class ConfigurationStarter
 {
-    internal static readonly IReadOnlyDictionary<string, string> Presets = new Dictionary<string, string>
+    internal sealed record Preset(string Description, Func<Action<GitVersionConfiguration>, GitVersionConfiguration> Build);
+
+    internal static readonly IReadOnlyDictionary<string, Preset> Presets = new Dictionary<string, Preset>
     {
-        ["GitFlow/v1"] = "Use develop, release and hotfix branches",
-        ["GitHubFlow/v1"] = "Merge short-lived branches into main",
-        ["TrunkBased/preview1"] = "Integrate frequently on trunk (preview)"
+        ["GitFlow/v1"] = new("Use develop, release and hotfix branches",
+            configure => GitFlowConfigurationBuilder.New.Build(configure)),
+        ["GitHubFlow/v1"] = new("Merge short-lived branches into main",
+            configure => GitHubFlowConfigurationBuilder.New.Build(configure)),
+        ["TrunkBased/preview1"] = new("Integrate frequently on trunk (preview)",
+            configure => TrunkBasedConfigurationBuilder.New.Build(configure))
     };
 
     internal static IEnumerable<string> Workflows => Presets.Keys;
 
-    internal static string Generate(string workflow, ConfigurationResolver resolver)
+    internal static GitVersionConfiguration Build(string workflow, params IReadOnlyList<WizardOverride> changes)
     {
-        if (!Presets.ContainsKey(workflow))
+        if (!Presets.TryGetValue(workflow, out var preset))
         {
             throw new WarningException($"Unknown workflow. Choose {string.Join(", ", Workflows)}.");
         }
 
-        var yaml = $"workflow: {workflow}\n";
+        // Each preview gets a new builder. Neither a rejected edit nor derived
+        // source branches can leak into the next preview.
+        return preset.Build(configuration =>
+        {
+            configuration.Workflow = workflow;
+            foreach (var edit in changes)
+            {
+                edit.Apply(configuration);
+            }
+        });
+    }
+
+    internal static string Generate(string workflow, ConfigurationResolver resolver, params IReadOnlyList<WizardOverride> changes)
+    {
+        var configuration = Build(workflow, changes);
+        var yaml = ConfigurationSerializer.SerializeOverrides(configuration.Workflow!, changes);
+        // Verify the exact sparse document using the same loader as config validate.
         resolver.Resolve(yaml);
         return yaml;
     }

@@ -93,6 +93,93 @@ public class ConfigurationInitWizardTests
         };
     }
 
+    [TestCase("GitFlow/v1")]
+    [TestCase("GitHubFlow/v1")]
+    [TestCase("TrunkBased/preview1")]
+    public void BuilderDefaultsMatchThePublishedWorkflow(string workflow)
+    {
+        var serializer = new ConfigurationSerializer();
+        var resolved = new ConfigurationResolver(serializer).Resolve($"workflow: {workflow}");
+        var built = ConfigurationStarter.Build(workflow);
+        serializer.Serialize(built).ShouldBe(serializer.Serialize(resolved));
+    }
+
+    [Test]
+    public void ExplicitDefaultAndEmptyListSurviveWithoutInferredBranchRules()
+    {
+        var result = Run([], "Advanced", "GitHubFlow/v1", "calculation", "branches", "Edit main",
+            "increment", "Patch", "is-source-branch-for", "Enter value", "[release]", "Back",
+            "Edit release", "source-branches", "Enter value", "[]", "Back", "Back", "Back",
+            "output", "update-build-number", "true", "Back", "Continue", "GitVersion.yml", "Create");
+
+        var serializer = new ConfigurationSerializer();
+        var resolved = new ConfigurationResolver(serializer).Resolve(result!.Yaml);
+        resolved.Branches["release"].SourceBranches.ShouldContain("main");
+        result.Yaml.ShouldContain("increment: Patch");
+        result.Yaml.ShouldContain("source-branches: []");
+        result.Yaml.ShouldContain("update-build-number: true");
+        result.Yaml.ShouldNotContain("regex:");
+        result.Yaml.ShouldNotContain("tag-prefix:");
+    }
+
+    [Test]
+    public void BuilderNormalizesVersionWithoutReplacingExplicitInput()
+    {
+        WizardOverride[] edits =
+        [
+            new(["calculation", "semantic-version-format"], "Loose"),
+            new(["calculation", "next-version"], "3")
+        ];
+        var built = ConfigurationStarter.Build("GitFlow/v1", edits);
+        built.NextVersion.ShouldBe("3.0");
+        var serializer = new ConfigurationSerializer();
+        var yaml = ConfigurationStarter.Generate("GitFlow/v1", new ConfigurationResolver(serializer), edits);
+        var document = serializer.Deserialize<Dictionary<object, object?>>(yaml);
+        var calculation = (Dictionary<object, object?>)document["calculation"]!;
+        calculation["next-version"].ShouldBe("3");
+    }
+
+    [Test]
+    public void BuilderAndSavedFileAgreeOnBranchRulesAndKeepSubsequentDraftsIsolated()
+    {
+        const string workflow = "GitHubFlow/v1";
+        WizardOverride[] edits =
+        [
+            new(["calculation", "branches", "prevent-increment", "regex"], "^custom/"),
+            new(["calculation", "branches", "prevent-increment", "source-branches"], new[] { "main" }),
+            new(["calculation", "branches", "prevent-increment", "is-source-branch-for"], new[] { "release" }),
+            new(["calculation", "branches", "main", "prevent-increment", "of-merged-branch"], false),
+            new(["output", "branches", "prevent-increment", "pre-release-weight"], 17),
+            new(["calculation", "ignore", "paths"], new[] { "^docs/" }),
+            new(["calculation", "merge-message-formats", "my.format"], "^Merge"),
+            new(["calculation", "strategies"], new[] { "Fallback", "TaggedCommit" })
+        ];
+
+        var serializer = new ConfigurationSerializer();
+        var resolver = new ConfigurationResolver(serializer);
+        var built = ConfigurationStarter.Build(workflow, edits);
+        var yaml = ConfigurationStarter.Generate(workflow, resolver, edits);
+        serializer.Serialize(built).ShouldBe(serializer.Serialize(resolver.Resolve(yaml)));
+        built.Branches["release"].SourceBranches.ShouldContain("prevent-increment");
+        var fresh = ConfigurationStarter.Build(workflow);
+        fresh.Branches.ContainsKey("prevent-increment").ShouldBeFalse();
+        fresh.Branches["release"].SourceBranches.ShouldNotContain("prevent-increment");
+        fresh.Ignore.Paths.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void RevertingOneBranchSettingKeepsOnlyItsExplicitSibling()
+    {
+        var result = Run([], "Advanced", "GitFlow/v1", "calculation", "branches", "Edit main",
+            "increment", "Minor", "label", "Enter value", "candidate", "Back", "Back", "Back",
+            "Continue", "GitVersion.yml", "Back", "Back", "calculation", "branches", "Edit main",
+            "increment", "Use inherited value", "Back", "Back", "Back", "Continue", "GitVersion.yml", "Create");
+
+        result!.Yaml.ShouldContain("label: candidate");
+        result.Yaml.ShouldNotContain("increment:");
+        result.Yaml.ShouldNotContain("output:");
+    }
+
     [Test]
     public void GuidedShowsDefaultsAndRemovesOverridesWithoutWritingEmptySections()
     {

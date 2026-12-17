@@ -1,6 +1,5 @@
 using System.Globalization;
 using SharpYaml;
-using Map = System.Collections.Generic.Dictionary<object, object?>;
 
 namespace GitVersion.Configuration;
 
@@ -34,8 +33,8 @@ internal sealed class ConfigurationWizard
     ];
 
     private readonly ConfigurationSerializer serializer = new();
-    private readonly Map inherited;
-    private readonly Map changes = [];
+    private readonly GitVersionConfiguration inherited;
+    private readonly List<WizardOverride> changes = [];
     private readonly WizardPrompts ui;
     private readonly ConfigurationResolver resolver;
     private readonly string workflow;
@@ -46,15 +45,15 @@ internal sealed class ConfigurationWizard
         this.workflow = workflow;
         this.resolver = resolver;
         this.ui = ui;
-        this.starter = $"workflow: {workflow}\n";
-        var defaults = resolver.Resolve(this.starter);
-        this.inherited = this.serializer.Deserialize<Map>(this.serializer.Serialize(defaults));
+        this.inherited = ConfigurationStarter.Build(workflow);
+        this.starter = ConfigurationSerializer.SerializeOverrides(workflow, []);
+        resolver.Resolve(this.starter);
     }
 
     internal string? Edit(string mode)
     {
         this.ui.Show($"Inherited from {this.workflow}\n" + string.Join("\n", Guided.Select(path =>
-            $"  {path}: {Display(this.inherited, path.Split('.'))}")));
+            $"  {path}: {DisplayInherited(path.Split('.'))}")));
         if (mode == "Quick")
         {
             return this.starter;
@@ -72,13 +71,8 @@ internal sealed class ConfigurationWizard
             {
                 try
                 {
-                    if (this.changes.Count == 0)
-                    {
-                        return this.starter;
-                    }
-                    var yaml = ConfigurationSerializer.SerializeDocument(new Map(this.changes) { ["workflow"] = this.workflow });
-                    this.resolver.Resolve(yaml);
-                    return yaml;
+                    return this.changes.Count == 0 ? this.starter
+                        : ConfigurationStarter.Generate(this.workflow, this.resolver, this.changes);
                 }
                 catch (Exception ex) when (ex is GitVersionException or YamlException or ArgumentException or FormatException or InvalidOperationException)
                 {
@@ -121,12 +115,9 @@ internal sealed class ConfigurationWizard
     {
         while (true)
         {
-            var keys = Keys(this.inherited, path).Union(Keys(this.changes, path));
-            if (field.Type.GenericTypeArguments[1] == typeof(BranchConfiguration))
-            {
-                keys = keys.Union(Keys(this.inherited, ["calculation", "branches"]))
-                    .Union(Keys(this.changes, ["calculation", "branches"]));
-            }
+            IEnumerable<string> names = path[1] == "branches"
+                ? this.inherited.Branches.Keys : this.inherited.MergeMessageFormats.Keys;
+            var keys = names.Union(this.changes.Where(edit => edit.Path[1] == path[1]).Select(edit => edit.Path[2]));
             var choice = this.ui.Ask(string.Join('.', path), [.. keys.Select(key => $"Edit {key}"), "Add entry", "Back"]);
             if (choice == "Back")
             {
@@ -149,13 +140,13 @@ internal sealed class ConfigurationWizard
             _ when type == typeof(bool) => ["true", "false"],
             _ => ["Enter value"]
         };
-        if ((field.Type == typeof(string) || Nullable.GetUnderlyingType(field.Type) != null) && path[^2] != "merge-message-formats")
+        if ((field.Type == typeof(string) || Nullable.GetUnderlyingType(field.Type) != null) && path[1] != "merge-message-formats")
         {
             options = [.. options, "Set null"];
         }
 
         var title = string.Join('.', path);
-        this.ui.Show($"{title}\n{field.Description}\nInherited: {Display(this.inherited, path)}\nOverride: {Display(this.changes, path)}");
+        this.ui.Show($"{title}\n{field.Description}\nInherited: {DisplayInherited(path)}\nOverride: {DisplayOverride(path)}");
         while (true)
         {
             var selected = this.ui.Ask(title, [.. options, "Use inherited value", "Back"]);
@@ -164,7 +155,7 @@ internal sealed class ConfigurationWizard
                 case "Back":
                     return;
                 case "Use inherited value":
-                    Remove(this.changes, path);
+                    this.changes.RemoveAll(edit => edit.Path.SequenceEqual(path));
                     return;
                 case "Enter value":
                     if (TryEnterValue(type, path))
@@ -214,56 +205,47 @@ internal sealed class ConfigurationWizard
         }
     }
 
-    private object ParseList(string input)
+    private IList ParseList(string input)
     {
-        var document = this.serializer.Deserialize<Map>($"items: {input}");
-        return document.Count == 1 && document.GetValueOrDefault("items") is IList list
-            ? list : throw new FormatException("Enter a YAML list in square brackets.");
+        if (!input.TrimStart().StartsWith('['))
+        {
+            throw new FormatException("Enter a YAML list in square brackets.");
+        }
+        return this.serializer.Deserialize<List<object?>>(input);
     }
 
-    private static object? Lookup(Map root, string[] path) =>
-        path.Aggregate<string, object?>(root, (current, key) => (current as Map)?.GetValueOrDefault(key));
-
-    private static IEnumerable<string> Keys(Map root, string[] path) =>
-        (Lookup(root, path) as Map)?.Keys.Cast<string>() ?? [];
-
-    private static string Display(Map root, string[] path)
+    private string DisplayInherited(string[] path)
     {
-        if (Lookup(root, path[..^1]) is not Map parent || !parent.TryGetValue(path[^1], out var value))
+        var value = WizardOverride.Inherited(this.inherited, path);
+        return value switch
+        {
+            null => "(unset)",
+            Enum item => item.ToString(),
+            HashSet<string> items => ConfigurationSerializer.SerializeLegacy(items.ToList()).TrimEnd(),
+            _ => ConfigurationSerializer.SerializeLegacy(value).TrimEnd()
+        };
+    }
+
+    private string DisplayOverride(string[] path)
+    {
+        var edit = this.changes.Find(item => item.Path.SequenceEqual(path));
+        if (edit == null)
         {
             return "(unset)";
         }
-        return value is null ? "null" : ConfigurationSerializer.SerializeLegacy(value).TrimEnd();
+        return edit.Value is null ? "null" : ConfigurationSerializer.SerializeLegacy(edit.Value).TrimEnd();
     }
 
     private void Set(string[] path, object? value)
     {
-        var parent = this.changes;
-        foreach (var key in path[..^1])
+        var index = this.changes.FindIndex(edit => edit.Path.SequenceEqual(path));
+        if (index < 0)
         {
-            if (!parent.ContainsKey(key))
-            {
-                parent[key] = new Map();
-            }
-            parent = (Map)parent[key]!;
+            this.changes.Add(new(path, value));
         }
-        parent[path[^1]] = value;
-    }
-
-    private static void Remove(Map parent, ReadOnlySpan<string> path)
-    {
-        if (path.Length > 1)
+        else
         {
-            if (parent.GetValueOrDefault(path[0]) is not Map child)
-            {
-                return;
-            }
-            Remove(child, path[1..]);
-            if (child.Count > 0)
-            {
-                return;
-            }
+            this.changes[index] = new(path, value);
         }
-        parent.Remove(path[0]);
     }
 }

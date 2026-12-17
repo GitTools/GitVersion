@@ -71,8 +71,8 @@ internal sealed class ConfigurationInitExecutor(
 
         var result = ConfigurationStarter.RunWizard(resolver, destinations, new WizardPrompts(
             (title, choices) => terminal.Prompt(new SelectionPrompt<string>().Title(Markup.Escape(title)).PageSize(12).WrapAround()
-                .UseConverter(value => ConfigurationStarter.Presets.TryGetValue(value, out var description)
-                    ? $"{value} — {description}" : value switch
+                .UseConverter(value => ConfigurationStarter.Presets.TryGetValue(value, out var preset)
+                    ? $"{value} — {preset.Description}" : value switch
                     {
                         "Quick" => "Quick — use workflow defaults",
                         "Guided" => "Guided — customize common settings",

@@ -390,7 +390,9 @@ internal abstract class ConfigurationBuilderBase<TConfigurationBuilder> : IConfi
         }
     }
 
-    public virtual IGitVersionConfiguration Build()
+    public virtual IGitVersionConfiguration Build() => Build(null);
+
+    internal GitVersionConfiguration Build(Action<GitVersionConfiguration>? configure)
     {
         Dictionary<string, BranchConfiguration> branches = [];
         foreach (var (name, branchConfigurationBuilder) in this.branchConfigurationBuilders)
@@ -398,7 +400,7 @@ internal abstract class ConfigurationBuilderBase<TConfigurationBuilder> : IConfi
             branches.Add(name, (BranchConfiguration)branchConfigurationBuilder.Build());
         }
 
-        IGitVersionConfiguration configuration = new GitVersionConfiguration
+        var configuration = new GitVersionConfiguration
         {
             AssemblyVersioningScheme = this.assemblyVersioningScheme,
             AssemblyFileVersioningScheme = this.assemblyFileVersioningScheme,
@@ -448,9 +450,10 @@ internal abstract class ConfigurationBuilderBase<TConfigurationBuilder> : IConfi
             {
                 configurationHelper.Override(item);
             }
-            configuration = configurationHelper.Configuration;
+            configuration = (GitVersionConfiguration)configurationHelper.Configuration;
         }
 
+        configure?.Invoke(configuration);
         FinalizeConfiguration(configuration);
         ValidateConfiguration(configuration);
 
