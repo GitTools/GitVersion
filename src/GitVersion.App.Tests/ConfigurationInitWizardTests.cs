@@ -74,7 +74,7 @@ public class ConfigurationInitWizardTests
                 return answer;
             }, _ => answers.Dequeue(), messages.Add));
         answers.ShouldBeEmpty();
-        var document = serializer.Deserialize<Dictionary<object, object?>>(edited!);
+        var document = serializer.Deserialize<Dictionary<object, object?>>(edited!.Yaml);
         ConfigurationSerializer.SerializeLegacy(document[path[0]]!).ShouldBe(ConfigurationSerializer.SerializeLegacy(original[path[0]]!));
         object? value = document;
         foreach (var name in path)

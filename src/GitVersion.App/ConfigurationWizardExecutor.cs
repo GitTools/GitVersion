@@ -7,8 +7,12 @@ using Spectre.Console;
 namespace GitVersion;
 
 internal abstract record ConfigurationWizardRequest(string Directory);
-internal sealed record ConfigurationInitRequest(string Directory, string? Workflow, string? Output, bool Force) : ConfigurationWizardRequest(Directory);
-internal sealed record ConfigurationEditRequest(string Directory, string? Config) : ConfigurationWizardRequest(Directory);
+internal sealed record ConfigurationInitRequest(string Directory, string? Workflow, string? Output, bool Force, string[] Assignments) : ConfigurationWizardRequest(Directory);
+internal sealed record ConfigurationEditRequest(string Directory, string? Config, string? Workflow, string[] Assignments,
+    string[] Removals, string? Output, bool InPlace) : ConfigurationWizardRequest(Directory)
+{
+    internal bool Scripted => Workflow != null || Assignments.Length > 0 || Removals.Length > 0;
+}
 
 internal sealed class ConfigurationWizardExecutor(
     Arguments arguments,
@@ -29,7 +33,11 @@ internal sealed class ConfigurationWizardExecutor(
 
         if (request is ConfigurationEditRequest edit)
         {
-            return RunEditor(InteractivePrompts("config edit requires an interactive terminal."), directory, edit.Config);
+            return edit.Scripted
+                ? EditFile(directory, edit.Config, (path, original) => new ConfigurationStarter.Candidate(
+                    edit.InPlace ? path : edit.Output,
+                    ConfigurationWizard.Script(original, edit.Workflow, edit.Assignments, edit.Removals, resolver), edit.InPlace))
+                : RunEditor(InteractivePrompts("config edit requires an interactive terminal."), directory, edit.Config);
         }
 
         var init = (ConfigurationInitRequest)request;
@@ -39,7 +47,7 @@ internal sealed class ConfigurationWizardExecutor(
             return RunWizard(InteractivePrompts("A terminal is required. Try gitversion config init --workflow GitHubFlow/v1."), directory, output);
         }
 
-        var yaml = ConfigurationStarter.Generate(init.Workflow, resolver);
+        var yaml = ConfigurationWizard.Script(null, init.Workflow, init.Assignments, [], resolver);
         Write(output, yaml, init.Force);
         return 0;
     }
@@ -55,7 +63,17 @@ internal sealed class ConfigurationWizardExecutor(
         return CreatePrompts(terminal);
     }
 
-    internal int RunEditor(WizardPrompts prompts, string directory, string? config)
+    internal int RunEditor(WizardPrompts prompts, string directory, string? config) =>
+        EditFile(directory, config, (path, original) =>
+            ConfigurationWizard.EditExisting(path, original, resolver, WithRepository(prompts, directory)));
+
+    private static WizardPrompts WithRepository(WizardPrompts prompts, string directory)
+    {
+        var repository = new WizardRepository(directory);
+        return prompts with { Calculate = repository.Calculate, Branches = repository.Branches };
+    }
+
+    private int EditFile(string directory, string? config, Func<string, string, ConfigurationStarter.Candidate?> edit)
     {
         var path = locator.SelectFile(fileSystem, directory, config);
         if (path is null || !fileSystem.File.Exists(path))
@@ -68,14 +86,26 @@ internal sealed class ConfigurationWizardExecutor(
         var bytes = fileSystem.File.ReadAllBytes(path);
         using var reader = new StreamReader(new MemoryStream(bytes));
         var original = reader.ReadToEnd();
-        var yaml = ConfigurationWizard.EditExisting(path, original, resolver, prompts);
-        if (yaml is null)
+        var candidate = edit(path, original);
+        if (candidate == null)
         {
             return 1;
         }
-        if (yaml != original)
+        if (!candidate.Replace)
         {
-            ConfigurationFileWriter.Replace(path, bytes, stream => stream.Write(System.Text.Encoding.UTF8.GetBytes(yaml)));
+            Write(candidate.Output == null ? null : Path.GetFullPath(candidate.Output, directory), candidate.Yaml, false);
+        }
+        else if (candidate.Yaml != original)
+        {
+            var encoding = reader.CurrentEncoding;
+            ConfigurationFileWriter.Replace(path, bytes, stream =>
+            {
+                if (bytes.AsSpan().StartsWith(encoding.Preamble))
+                {
+                    stream.Write(encoding.Preamble);
+                }
+                stream.Write(encoding.GetBytes(candidate.Yaml));
+            });
         }
         return 0;
     }
@@ -109,7 +139,7 @@ internal sealed class ConfigurationWizardExecutor(
             return 1;
         }
 
-        var result = ConfigurationStarter.RunWizard(resolver, destinations, prompts);
+        var result = ConfigurationStarter.RunWizard(resolver, destinations, WithRepository(prompts, directory));
         if (result is null)
         {
             return 1;
@@ -166,7 +196,7 @@ internal sealed class ConfigurationWizardExecutor(
         var path = output;
         if (!force && fileSystem.File.Exists(path))
         {
-            throw new WarningException($"The output file '{path}' already exists. Use --force to replace it.");
+            throw new WarningException($"The output file '{path}' already exists. Choose a different --output path.");
         }
 
         // Recheck after the interactive preview and cover scripted writes too.

@@ -28,7 +28,7 @@ internal static class CliHost
         return builder;
     }
 
-    private static void RegisterGitVersionModules(IServiceCollection services, string[] args)
+    internal static void RegisterGitVersionModules(IServiceCollection services, string[] args)
     {
         var selections = FeatureSelections.Resolve();
         services.AddSingleton(selections);

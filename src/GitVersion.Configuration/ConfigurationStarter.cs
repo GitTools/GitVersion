@@ -46,7 +46,7 @@ internal static class ConfigurationStarter
 
     internal const string Print = "Print to stdout";
 
-    internal sealed record Candidate(string? Output, string Yaml);
+    internal sealed record Candidate(string? Output, string Yaml, bool Replace = false);
 
     internal static Candidate? RunWizard(ConfigurationResolver resolver, List<string> destinations, WizardPrompts ui)
     {
@@ -93,6 +93,7 @@ internal static class ConfigurationStarter
                     draft = new ConfigurationWizard(workflow, resolver, ui);
                     this.drafts.Add((mode, workflow), draft);
                 }
+                draft.ResumeWorkflow(workflow);
                 if (EditDraft(mode, draft) is { } result)
                 {
                     return result;
@@ -123,7 +124,7 @@ internal static class ConfigurationStarter
                     return null;
                 }
                 ui.Show($"Preview ({destination})\n{yaml}");
-                if (ui.Ask("Apply this configuration?", destination == Print ? "Print" : "Create", "Back") != "Back")
+                if (WizardReview.Choose(ui, resolver, "", yaml, destination == Print ? "Print" : "Create", "Back") != "Back")
                 {
                     return new(destination == Print ? null : destination, yaml);
                 }

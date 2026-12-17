@@ -125,6 +125,8 @@ GitVersion [path]
 ## Create configuration
 
 Run `gitversion config init` in a terminal and select a setup mode.
+See [Create and edit configuration][wizard] for the interactive walkthrough,
+version previews and scripted examples.
 
 | Mode | What you can change |
 | --- | --- |
@@ -140,7 +142,8 @@ For example, to change how feature branches are labeled, choose **Advanced**,
 select a workflow, then choose **calculation**, **branches**, **Edit feature**
 and **label**. Enter a value such as `preview-{BranchName}`. Choose **Back** to
 return to the section list, then **Continue** to validate your settings.
-Use **Add entry** to define a named branch or merge message format. Enter lists
+Use **Search** to filter settings, **Add entry** to define a branch or merge
+format and **Edit list** to manage individual values. You can also enter lists
 as single-line YAML, for example `[main, develop]` or `['^docs/', '^tests/']`.
 
 Choose a destination and review the exact YAML before creating the file or
@@ -161,7 +164,10 @@ gitversion config init --workflow GitHubFlow/v1
 gitversion config init --workflow GitHubFlow/v1 --output GitVersion.yml
 ```
 
-The first command prints YAML to stdout. The second writes a file and fails if
+Repeat `--set path=value` to persist settings alongside the workflow, for example
+`gitversion config init --workflow GitFlow/v1 --set calculation.tag-prefix=release-`.
+
+The first command above prints YAML to stdout. The second writes a file and fails if
 it exists. Add `--force` only when you intend to replace the entire file,
 including any comments and custom settings.
 
@@ -180,18 +186,25 @@ gitversion config edit --config candidate.yml
 Choose **Guided** or **Advanced** to edit the current workflow's settings.
 Both modes share a draft. **Use inherited value** removes just the selected
 override. Other explicit settings stay in the file, including values equal to
-workflow defaults. An omitted workflow stays omitted.
+workflow defaults. **Switch workflow** keeps explicit overrides. An omitted
+workflow stays omitted unless you choose a new one.
 
-Choose **Continue** to validate and preview the YAML, then **Save** to replace
-the selected file. The editor stages the complete YAML in the same directory
-and atomically replaces the selected file. It requires permission to create
-files there and preserve the original owner, group and access permissions.
-A symbolic link continues to point to the edited target. Other hard links
-still refer to the previous file. Saving removes comments and original
-formatting. **Back** returns to the editor. Cancelling or making no changes
-leaves the original file untouched. If the file changes before saving, reopen
-it and reapply your changes. To start from a different workflow, use
-`config init` with a separate output file.
+Choose **Continue** to preview the YAML. Review the diff, inspect effective
+settings or calculate the version at HEAD. **Save** atomically replaces the
+original file. **Save as** creates a new file. **Print to stdout** leaves
+the source untouched. **Back** resumes editing. Unchanged settings retain
+their formatting and comments. See [save behavior][wizard] for details.
+
+For scripts, supply `--set`, `--unset` or `--workflow`. By default the result
+goes to stdout. Select `--output` to create a new file or `--in-place` to
+replace the input after validation.
+
+```shell
+gitversion config edit --set calculation.tag-prefix=release-
+gitversion config edit --workflow GitHubFlow/v1 --output candidate.yml
+gitversion config edit --config candidate.yml --set output.update-build-number=false --in-place
+gitversion config edit --config candidate.yml --unset output.update-build-number --in-place
+```
 
 ## Validate configuration
 
@@ -453,3 +466,5 @@ Will use only major and minor version numbers for assembly version. Assembly bui
 [telemetry]: /docs/usage/cli/telemetry
 
 [telemetry-policy]: /docs/usage/cli/telemetry-policy
+
+[wizard]: /docs/usage/cli/configuration-wizard

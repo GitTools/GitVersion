@@ -48,7 +48,10 @@ public class ConfigurationEditTests
         var serializer = new ConfigurationSerializer();
         var expected = serializer.Deserialize<Dictionary<object, object?>>(original);
         ((Dictionary<object, object?>)expected["output"]!)["update-build-number"] = false;
-        File.ReadAllText(file).ShouldBe(ConfigurationSerializer.SerializeDocument(expected));
+        var saved = File.ReadAllText(file);
+        saved.ShouldContain("next-version: '3'");
+        ConfigurationSerializer.SerializeDocument(serializer.Deserialize<Dictionary<object, object?>>(saved))
+            .ShouldBe(ConfigurationSerializer.SerializeDocument(expected));
     }
 
     [Test]

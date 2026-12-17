@@ -5,6 +5,9 @@ namespace GitVersion.Configuration;
 
 internal sealed record WizardPrompts(Func<string, string[], string> Select, Func<string, string> Read, Action<string> Show)
 {
+    internal Func<IGitVersionConfiguration, string> Calculate { get; init; } = _ => "Version preview unavailable.";
+    internal Func<string[]> Branches { get; init; } = () => [];
+
     internal string Ask(string title, params string[] choices)
     {
         var answer = Select(title, [.. choices, "Cancel"]);
@@ -23,7 +26,7 @@ internal sealed record WizardPrompts(Func<string, string[], string> Select, Func
     }
 }
 
-internal sealed class ConfigurationWizard
+internal sealed partial class ConfigurationWizard
 {
     private static readonly string[] Guided =
     [
@@ -33,13 +36,14 @@ internal sealed class ConfigurationWizard
     ];
 
     private readonly ConfigurationSerializer serializer = new();
-    private readonly GitVersionConfiguration inherited;
+    private GitVersionConfiguration inherited;
     private readonly List<WizardOverride> changes = [];
+    private readonly List<WizardYaml.Rename> renames = [];
     private readonly WizardPrompts ui;
     private readonly ConfigurationResolver resolver;
-    private readonly string workflow;
+    private string workflow;
     private readonly string starter;
-    private readonly bool editing;
+    private readonly string? original;
 
     internal ConfigurationWizard(string workflow, ConfigurationResolver resolver, WizardPrompts ui)
     {
@@ -53,10 +57,13 @@ internal sealed class ConfigurationWizard
 
     // Load only values actually present in the file. The resolved model also
     // contains defaults and inferred branch relationships that must stay implicit.
-    private ConfigurationWizard(Dictionary<object, object?> document, ConfigurationResolver resolver, WizardPrompts ui)
+    private ConfigurationWizard(string original, WizardPrompts ui, ConfigurationResolver resolver)
     {
         this.ui = ui;
         this.resolver = resolver;
+        this.original = original;
+        resolver.Resolve(original);
+        var document = this.serializer.Deserialize<Dictionary<object, object?>>(original);
         this.workflow = document.GetValueOrDefault("workflow") switch
         {
             "" => "No workflow",
@@ -69,7 +76,6 @@ internal sealed class ConfigurationWizard
         this.inherited = (GitVersionConfiguration)resolver.Resolve(header);
         LoadOverrides(document, []);
         this.starter = ConfigurationSerializer.SerializeOverrides(this.changes);
-        this.editing = true;
     }
 
     private void LoadOverrides(Dictionary<object, object?> document, string[] parent)
@@ -88,27 +94,30 @@ internal sealed class ConfigurationWizard
         }
     }
 
-    internal static string? EditExisting(string path, string original, ConfigurationResolver resolver, WizardPrompts ui)
+    internal static ConfigurationStarter.Candidate? EditExisting(string path, string original, ConfigurationResolver resolver, WizardPrompts ui)
     {
-        resolver.Resolve(original);
-        var document = new ConfigurationSerializer().Deserialize<Dictionary<object, object?>>(original);
-        var draft = new ConfigurationWizard(document, resolver, ui);
+        var draft = new ConfigurationWizard(original, ui, resolver);
         try
         {
             while (true)
             {
-                var mode = ui.Ask($"Edit {path} ({draft.workflow})", "Guided", "Advanced");
+                var mode = ui.Ask($"Edit {path} ({draft.workflow})", "Guided", "Advanced", "Switch workflow");
+                if (mode == "Switch workflow")
+                {
+                    draft.SwitchWorkflow();
+                    continue;
+                }
                 while (draft.Edit(mode) is { } yaml)
                 {
-                    if (yaml == draft.starter)
+                    if (yaml == original)
                     {
                         ui.Show("No changes. The original file was left untouched.");
-                        return original;
+                        return new(path, original, true);
                     }
-                    ui.Show($"Preview ({path})\n{yaml}");
-                    if (ui.Ask("Replace this file? YAML formatting and comments will be lost.", "Back", "Save") == "Save")
+                    var result = ReviewEdit(path, original, yaml, resolver, ui);
+                    if (result != null)
                     {
-                        return yaml;
+                        return result;
                     }
                 }
             }
@@ -116,6 +125,38 @@ internal sealed class ConfigurationWizard
         catch (OperationCanceledException)
         {
             return null;
+        }
+    }
+
+    private static ConfigurationStarter.Candidate? ReviewEdit(string path, string original, string yaml, ConfigurationResolver resolver, WizardPrompts ui)
+    {
+        ui.Show($"Preview ({path})\n{yaml}");
+        while (true)
+        {
+            switch (WizardReview.Choose(ui, resolver, original, yaml, "Back", "Save", "Save as", ConfigurationStarter.Print))
+            {
+                case "Back":
+                    return null;
+                case "Save":
+                    return new(path, yaml, true);
+                case ConfigurationStarter.Print:
+                    return new(null, yaml);
+                case "Save as":
+                    var output = ui.Input("New file path");
+                    if (!string.IsNullOrWhiteSpace(output))
+                    {
+                        return new(output, yaml);
+                    }
+                    break;
+            }
+        }
+    }
+
+    internal void ResumeWorkflow(string selected)
+    {
+        if (this.workflow != selected)
+        {
+            SelectWorkflow(selected);
         }
     }
 
@@ -131,7 +172,13 @@ internal sealed class ConfigurationWizard
         string[] options = mode == "Guided" ? Guided : [.. WizardField.Sections.Select(field => field.Name)];
         while (true)
         {
-            var choice = this.ui.Ask($"{mode} setup — {this.workflow}", [.. options, "Continue", "Back"]);
+            var choice = this.ui.Ask($"{mode} setup — {this.workflow}",
+                [.. options, "Search", "Switch workflow", "Continue", "Back"]);
+            if (choice == "Switch workflow")
+            {
+                SwitchWorkflow();
+                continue;
+            }
             if (choice == "Back")
             {
                 return null;
@@ -142,11 +189,17 @@ internal sealed class ConfigurationWizard
                 {
                     return GenerateCandidate();
                 }
-                catch (Exception ex) when (ex is GitVersionException or YamlException or ArgumentException or FormatException or InvalidOperationException)
+                catch (Exception ex) when (ex is GitVersionException or WarningException or YamlException or ArgumentException or FormatException or InvalidOperationException)
                 {
                     this.ui.Show($"Please revise the configuration. {ex.Message}");
                     continue;
                 }
+            }
+
+            if (choice == "Search")
+            {
+                Search(options, mode);
+                continue;
             }
 
             var path = choice.Split('.');
@@ -156,14 +209,20 @@ internal sealed class ConfigurationWizard
 
     private string GenerateCandidate()
     {
-        if (this.editing)
+        if (this.original != null)
         {
-            var yaml = ConfigurationSerializer.SerializeOverrides(this.changes);
+            var candidate = ConfigurationSerializer.SerializeOverrides(this.changes);
+            if (candidate == this.starter)
+            {
+                return this.original;
+            }
+            this.resolver.Resolve(candidate);
+            var yaml = WizardYaml.Update(this.original, candidate, this.renames);
             this.resolver.Resolve(yaml);
             return yaml;
         }
 
-        return this.changes.Count == 0 ? this.starter
+        return this.changes.Count == 0 ? ConfigurationSerializer.SerializeOverrides(this.workflow, [])
             : ConfigurationStarter.Generate(this.workflow, this.resolver, this.changes);
     }
 
@@ -192,34 +251,13 @@ internal sealed class ConfigurationWizard
         }
     }
 
-    private void EditMap(WizardField field, string[] path)
-    {
-        while (true)
-        {
-            IEnumerable<string> names = path[1] == "branches"
-                ? this.inherited.Branches.Keys : this.inherited.MergeMessageFormats.Keys;
-            var keys = names.Union(this.changes
-                .Where(edit => edit.Path.Length >= 3 && edit.Path[1] == path[1])
-                .Select(edit => edit.Path[2]));
-            var choice = this.ui.Ask(string.Join('.', path), [.. keys.Select(key => $"Edit {key}"), "Add entry", "Back"]);
-            if (choice == "Back")
-            {
-                return;
-            }
-            var name = choice == "Add entry" ? this.ui.Input("Entry name") : choice[5..];
-            if (!string.IsNullOrWhiteSpace(name))
-            {
-                EditField(field.Entry(name), [.. path, name]);
-            }
-        }
-    }
-
     private void EditValue(WizardField field, string[] path)
     {
         var type = Nullable.GetUnderlyingType(field.Type) ?? field.Type;
         string[] options = type switch
         {
             { IsEnum: true } => Enum.GetNames(type),
+            _ when type.IsArray || type == typeof(HashSet<string>) => ["Enter value", "Edit list"],
             _ when type == typeof(bool) => ["true", "false"],
             _ => ["Enter value"]
         };
@@ -239,6 +277,9 @@ internal sealed class ConfigurationWizard
                     return;
                 case "Use inherited value":
                     this.changes.RemoveAll(edit => edit.Path.SequenceEqual(path));
+                    return;
+                case "Edit list":
+                    EditList(path);
                     return;
                 case "Enter value":
                     if (TryEnterValue(type, path))
@@ -294,7 +335,12 @@ internal sealed class ConfigurationWizard
         {
             throw new FormatException("Enter a YAML list in square brackets.");
         }
-        return this.serializer.Deserialize<List<object?>>(input);
+        var items = this.serializer.Deserialize<List<object?>>(input);
+        if (items.Contains(null))
+        {
+            throw new FormatException("List items cannot be null.");
+        }
+        return items;
     }
 
     private string DisplayInherited(string[] path)

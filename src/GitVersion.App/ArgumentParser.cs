@@ -129,19 +129,35 @@ internal class ArgumentParser(
             throw new WarningException($"Option '{unsupported.Name}' cannot be used with 'config {command.Name}'.");
         }
         var directory = parseResult.GetValue(options.TargetPath) ?? parseResult.GetValue(options.Path) ?? SysEnv.CurrentDirectory;
+        var output = parseResult.GetValue(options.MigrationOutputFile);
+        var workflow = parseResult.GetValue(options.Workflow);
+        var assignments = parseResult.GetValue(options.Set) ?? [];
         if (command == options.Edit)
         {
-            return new Arguments { Wizard = new ConfigurationEditRequest(directory, parseResult.GetValue(options.Config)) };
+            var removals = parseResult.GetValue(options.Unset) ?? [];
+            var inPlace = parseResult.GetValue(options.InPlace);
+            if (inPlace && output != null)
+            {
+                throw new WarningException("Choose either --output or --in-place.");
+            }
+            var edit = new ConfigurationEditRequest(directory, parseResult.GetValue(options.Config), workflow, assignments, removals, output, inPlace);
+            if (!edit.Scripted && (inPlace || output != null))
+            {
+                throw new WarningException("Specify --set, --unset or --workflow for scripted output.");
+            }
+            return new Arguments { Wizard = edit };
         }
 
-        var output = parseResult.GetValue(options.MigrationOutputFile);
+        if (assignments.Length > 0 && workflow == null)
+        {
+            throw new WarningException("Specify --workflow with --set.");
+        }
         var force = parseResult.GetValue(options.Force);
-        var workflow = parseResult.GetValue(options.Workflow);
         if (force && (output is null || workflow is null))
         {
             throw new WarningException("--force requires --workflow and --output.");
         }
-        return new Arguments { Wizard = new ConfigurationInitRequest(directory, workflow, output, force) };
+        return new Arguments { Wizard = new ConfigurationInitRequest(directory, workflow, output, force, assignments) };
     }
 
     /// <summary>Maps configuration validation arguments, allowing the telemetry opt-out alongside validation options.</summary>
@@ -643,15 +659,23 @@ internal class ArgumentParser(
         configCommand.Subcommands.Add(migrate);
 
         var init = new Command("init", "Create a v7 configuration interactively or supply --workflow for scripted use.");
-        var workflow = new Option<string?>("--workflow") { Description = $"Write YAML to stdout unless --output is set. Choices: {string.Join(", ", ConfigurationStarter.Workflows)}." };
+        var workflow = new Option<string?>("--workflow") { Description = $"Select the base workflow for scripted configuration. Choices: {string.Join(", ", ConfigurationStarter.Workflows)}." };
+        var set = new Option<string[]>("--set") { Description = "Persist a v7 setting (path=value). Repeat for multiple settings.", Arity = ArgumentArity.OneOrMore };
+        var unset = new Option<string[]>("--unset") { Description = "Remove an explicit v7 setting by path. Repeat to remove more.", Arity = ArgumentArity.OneOrMore };
+        init.Options.Add(set);
         init.Options.Add(workflow);
         init.Options.Add(targetPath);
         init.Options.Add(migrationOutputFile);
         init.Options.Add(force);
         configCommand.Subcommands.Add(init);
 
-        var edit = new Command("edit", "Interactively edit an existing v7 configuration and preview changes before saving.");
+        var edit = new Command("edit", "Edit a v7 configuration interactively or print scripted changes unless --output or --in-place is set.");
         edit.Options.Add(config);
+        edit.Options.Add(set);
+        edit.Options.Add(unset);
+        edit.Options.Add(workflow);
+        edit.Options.Add(inPlace);
+        edit.Options.Add(migrationOutputFile);
         edit.Options.Add(targetPath);
         configCommand.Subcommands.Add(edit);
 
@@ -739,7 +763,7 @@ internal class ArgumentParser(
             EnsureAssemblyInfo: ensureAssemblyInfo, UpdateWixVersionFile: updateWixVersionFile,
             Url: url, Branch: branch, Username: username, Password: password,
             Commit: commit, DynamicRepoLocation: dynamicRepoLocation, NoPartialClone: noPartialClone,
-            ConfigCommand: configCommand, Init: init, Edit: edit, Workflow: workflow, Migrate: migrate,
+            ConfigCommand: configCommand, Init: init, Edit: edit, Workflow: workflow, Set: set, Unset: unset, Migrate: migrate,
             MigrationInputFile: migrationInputFile, MigrationOutputFile: migrationOutputFile,
             InPlace: inPlace, Force: force, Get: get, PropertyPath: propertyPath, CliSchema: cliSchema,
             Validate: validate, ValidationFormat: validationFormat, TelemetryOptOut: telemetryOptOut
@@ -877,6 +901,8 @@ internal class ArgumentParser(
         Command ConfigCommand,
         Command Init,
         Command Edit,
+        Option<string[]> Set,
+        Option<string[]> Unset,
         Option<string?> Workflow,
         Command Migrate,
         Option<string?> MigrationInputFile,
