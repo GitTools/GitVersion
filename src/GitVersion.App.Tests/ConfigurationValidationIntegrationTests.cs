@@ -83,9 +83,9 @@ public class ConfigurationValidationIntegrationTests
         Snapshot(this.directory.FullName).ShouldBe(before);
     }
 
-    [TestCase("libgit2")]
+    [TestCase(null)]
     [TestCase("managed")]
-    public void EmptyWorkflowProducesSuccessfulJsonEnvelope(string backend)
+    public void EmptyWorkflowProducesSuccessfulJsonEnvelope(string? backend)
     {
         var file = Write("workflow: ''");
         var before = Snapshot(this.directory.FullName);
@@ -356,7 +356,7 @@ public class ConfigurationValidationIntegrationTests
     private static string[] Snapshot(string root) => [.. Directory.GetFiles(root, "*", SearchOption.AllDirectories)
         .Order(StringComparer.Ordinal).Select(path => path + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))))];
 
-    private ExecutionResults Execute(string command, string version = "v7", string? workingDirectory = null, string backend = "managed") =>
+    private ExecutionResults Execute(string command, string version = "v7", string? workingDirectory = null, string? backend = "managed") =>
         GitVersionHelper.ExecuteIn(workingDirectory ?? this.directory.FullName, " " + command, false,
             new("GITVERSION_CONFIGURATION_VERSION", version), new("GITVERSION_ARGUMENT_PARSER_VERSION", "v7"),
             new("GITVERSION_GIT_BACKEND", backend), new("GITVERSION_USE_V6_ARGUMENT_PARSER", null));

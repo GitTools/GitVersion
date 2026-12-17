@@ -29,19 +29,18 @@ public class GitVersionAppTests
         try
         {
             Console.SetError(error);
-            SysEnv.ExitCode = 0;
 
-            await app.RunAsync(cancellation.Token);
+            var exitCode = await app.RunAsync(cancellation.Token);
 
             error.ToString().ShouldBe(message + SysEnv.NewLine);
-            SysEnv.ExitCode.ShouldBe(1);
+            exitCode.ShouldBe(1);
+            SysEnv.ExitCode.ShouldBe(originalExitCode);
             lifetime.ApplicationStopping.IsCancellationRequested.ShouldBeTrue();
             executor.Calls.ShouldBe(1);
         }
         finally
         {
             Console.SetError(originalError);
-            SysEnv.ExitCode = originalExitCode;
         }
     }
 
