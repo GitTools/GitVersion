@@ -6,14 +6,6 @@ Description: Migration guidance for upgrading from GitVersion v6 to GitVersion v
 
 This document summarizes the relevant breaking changes when migrating from GitVersion v6 to v7.
 
-## Split a build across jobs
-
-The combined root invocation remains available. From v7.1, save the full result
-with `gitversion calculate > version.json` and use
-`gitversion output --input version.json --show-variable FullSemVer` in a later
-job without a Git checkout. Regenerate snapshots with the current CLI before
-switching from older or partial JSON. Migrate v6 configuration before calculation.
-
 ## Validate candidate configuration
 
 The established v7 POSIX CLI supports repository-independent validation:
@@ -331,8 +323,9 @@ removal is implemented in #5040. Explicit `v7`/`managed` selections remain accep
 v7.x. All three selectors are removed in v8. `gitversion config migrate`
 remains available to convert flat files after runtime support is removed.
 
-For the subsequent NativeAOT distribution changes, see the
-[v7.0 to v7.1 migration guide](/docs/migration/v7.0-to-v7.1).
+If you are upgrading directly to v7.1, also check the
+[v7.0 to v7.1 migration guide][migration-v71] for changes to positional paths,
+the optional `calculate` and `output` commands, and NativeAOT distribution.
 
 [docker-usage]: /docs/usage/docker
 
@@ -348,3 +341,5 @@ For the subsequent NativeAOT distribution changes, see the
 
 [configuration-validation]: /docs/usage/cli/arguments#validate-configuration
 [msbuild-usage]: /docs/usage/msbuild
+
+[migration-v71]: /docs/migration/v7.0-to-v7.1

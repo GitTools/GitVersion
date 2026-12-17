@@ -11,7 +11,14 @@ The [CI integration guide][ci-integration-guide] is the starting point for check
 - <span id="gitlab-ci-pipelines"></span>[GitLab CI][gitlab-ci].
 - [All supported integrations][ci-integration-guide].
 
-For local scripting and output formats, see [Use version output][use-version-output].
+## Share one version across jobs
+
+From v7.1, run `gitversion calculate` in the job with the Git checkout and pass
+its complete JSON to later jobs as a trusted artifact. Run `gitversion output`
+where the variables are needed. Each job can choose its own output format
+without fetching history again.
+
+See the [two-job example][two-jobs] and [Use version output][use-version-output].
 
 [ci-integration-guide]: /docs/reference/build-servers
 
@@ -22,3 +29,5 @@ For local scripting and output formats, see [Use version output][use-version-out
 [gitlab-ci]: /docs/reference/build-servers/gitlab
 
 [use-version-output]: /docs/usage/cli/output
+
+[two-jobs]: /docs/migration/v7.0-to-v7.1#reuse-a-version-across-jobs

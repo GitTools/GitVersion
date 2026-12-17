@@ -7,10 +7,22 @@ By default GitVersion writes a JSON object containing its [version variables][ve
 
 ## Calculate once and reuse the result
 
+From v7.1, use `gitversion calculate` to save a snapshot and `gitversion output`
+to read it. For the .NET global tool, use `dotnet-gitversion` in place of
+`gitversion`. Run these examples from the checkout root.
+
 ```shell
-gitversion calculate --config GitVersion.yml > version.json
-gitversion output --input version.json --show-variable FullSemVer
-gitversion output --input version.json --output buildserver
+gitversion calculate > ../version.json
+gitversion output --input ../version.json --show-variable FullSemVer
+gitversion output --input ../version.json --format '{Major}.{Minor}'
+gitversion output --input ../version.json --output buildserver
+```
+
+Save the snapshot outside the checkout so the shell does not create an
+untracked file before GitVersion counts changes. To pass the JSON directly
+to one consumer, use a pipe instead.
+
+```shell
 gitversion calculate | gitversion output --update-project-files 'src/**/*.csproj'
 gitversion calculate | gitversion output --output dotenv
 ```
@@ -18,12 +30,24 @@ gitversion calculate | gitversion output --output dotenv
 `calculate` uses normal repository preparation and caching. It writes one complete
 variables object and a newline. It skips build-agent output, build-number changes
 and AssemblyInfo, project and WiX updates.
-`output` works outside Git. Supply the complete JSON from this CLI via redirected
-stdin or `--input -`. An explicit filename takes precedence over stdin.
+
+### Input and errors
+
+`output` works outside Git. Supply one complete UTF-8 JSON object from this
+CLI via `--input <file>`, redirected stdin or `--input -`. A UTF-8 BOM is
+optional. An explicit filename takes precedence over stdin. With no file or
+redirected input, the command prints usage guidance and exits with code 1.
+
+Keep diagnostics on stderr when saving the JSON. Both commands return 0 on
+success and 1 on error. Mixing logs into the snapshot, dropping required fields or
+concatenating multiple JSON documents makes the input invalid.
+
 Use trusted snapshots for build commands and file updates. Dotenv writes text
 with the `GitVersion_` prefix and leaves the parent shell unchanged.
 For build-server and dotenv output, each snapshot value must fit on one line.
 Use JSON to preserve multiline values.
+
+### Paths and configuration
 
 For `output`, relative input, configuration and output filenames use the invocation
 directory. Update discovery and quoted globs use the target directory. JSON is the

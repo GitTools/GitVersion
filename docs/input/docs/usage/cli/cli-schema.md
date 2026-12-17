@@ -20,7 +20,7 @@ and exits successfully. The document describes commands, aliases, options,
 positional arguments, value arity, and accepted values where available. The
 application version comes from the executable's assembly metadata.
 
-The tree lists `calculate` and `output` with their own option sets, including
+From v7.1, the tree lists `calculate` and `output` with their own options, including
 `output --input`. Schema export and command help never read snapshot input.
 
 The tree includes `config validate` and its local `--format json`, `--config`,
