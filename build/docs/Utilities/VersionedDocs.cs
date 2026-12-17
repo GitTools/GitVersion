@@ -49,7 +49,7 @@ public static class VersionedDocs
                 Directory.Delete(assemblies, true);
             }
 
-            foreach (var project in new[] { "GitVersion.App", "GitVersion.MsBuild" })
+            foreach (var project in new[] { "GitVersion.App", "GitVersion.MsBuild", "GitVersion.Lib" })
             {
                 context.DotNetBuild(Path.Combine(root, "src", project, project + ".csproj"), new()
                 {

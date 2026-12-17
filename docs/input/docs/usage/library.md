@@ -22,8 +22,7 @@ var version = GitVersionCalculator.Calculate(Directory.GetCurrentDirectory());
 Console.WriteLine($"{version.FullSemVer} ({version.Sha})");
 ```
 
-The same call works in a compatible Cake host with the package referenced.
-It returns a `GitVersion.OutputVariables.GitVersionVariables` record from
+The call returns a `GitVersion.OutputVariables.GitVersionVariables` record from
 `GitVersion.Core`. Version components such as `Major` are strings.
 Calculation errors reach the caller as exceptions.
 
@@ -32,7 +31,10 @@ configuration at the root. To select a file, pass an absolute path or a path
 relative to that root, even when calling from a subdirectory.
 
 ```csharp
-var version = GitVersionCalculator.Calculate(repositoryPath, "config/version.yml");
+using GitVersion.Lib;
+
+var version = GitVersionCalculator.Calculate(Directory.GetCurrentDirectory(), "config/version.yml");
+Console.WriteLine(version.FullSemVer);
 ```
 
 ## Pass calculation options
@@ -66,9 +68,17 @@ var version = GitVersionCalculator.Calculate(options);
 Console.WriteLine(version.CustomVersion);
 ```
 
-Omit `ConfigurationFile` to discover the file at the repository root.
-`OnlyTrackedBranches` controls branch inference for detached HEAD. The
-calculator leaves your options unchanged. It rejects repository URLs, clone
+The calculator reads these members of `GitVersionOptions`.
+
+| Member | Effect |
+| --- | --- |
+| `WorkingDirectory` | Starts repository discovery in this directory. |
+| `ConfigurationInfo.ConfigurationFile` | Requires the specified file. Omit it for discovery at the repository root. |
+| `ConfigurationInfo.OverrideConfiguration` | Applies configuration values for this call only. |
+| `Settings.OnlyTrackedBranches` | Excludes untracked local branches when inferring a branch for detached HEAD. |
+| `Settings.AllowShallow` | Permits incomplete history, which can change the calculated version. |
+
+The calculator leaves your options unchanged. It rejects repository URLs, clone
 paths, branch names and commit selectors. CLI output and file-update options
 have no effect.
 
@@ -101,4 +111,75 @@ gitversion --config config/version.yml --no-normalize --no-fetch --no-cache
 If you omitted `configPath` in C#, omit `--config config/version.yml` too.
 Run from the root so the CLI discovers the same configuration file.
 
-<a href="/api" class="btn btn-primary">Explore the GitVersion.Core library API</a>
+## Handle calculation errors
+
+If you specify a configuration file, a missing file is an error. Catch
+`FileNotFoundException` separately to report the path. For example, in a
+console application you can return a nonzero exit code on failure.
+
+```csharp
+using GitVersion;
+using GitVersion.Lib;
+
+try
+{
+    var version = GitVersionCalculator.Calculate(Directory.GetCurrentDirectory(), "config/version.yml");
+    Console.WriteLine(version.FullSemVer);
+    return 0;
+}
+catch (FileNotFoundException error)
+{
+    Console.Error.WriteLine($"Missing file: {error.FileName}");
+}
+catch (GitVersionException error)
+{
+    Console.Error.WriteLine(error.Message);
+}
+
+return 1;
+```
+
+`GitVersionException` covers errors such as invalid configuration and unreadable
+Git objects. A missing working directory raises `DirectoryNotFoundException`.
+A directory outside a working tree or an unsupported repository selector raises
+`ArgumentException`. A shallow checkout raises `InvalidOperationException` by
+default. Fetch the full history before retrying if you need an accurate version.
+
+## Use Cake Frosting
+
+In a .NET 10 console project inside the repository, install both packages.
+
+```shell
+dotnet add package Cake.Frosting --version 7.1.0
+dotnet add package GitVersion.Lib
+```
+
+Replace `Program.cs` with this default task. It uses Cake's working directory
+so the same task works from the repository root or a subdirectory.
+
+```csharp
+using Cake.Core;
+using Cake.Frosting;
+using GitVersion.Lib;
+
+return new CakeHost().UseContext<BuildContext>().Run(args);
+
+public sealed class BuildContext(ICakeContext context) : FrostingContext(context) { }
+
+[TaskName("Default")]
+public sealed class VersionTask : FrostingTask<BuildContext>
+{
+    public override void Run(BuildContext context)
+    {
+        var version = GitVersionCalculator.Calculate(context.Environment.WorkingDirectory.FullPath);
+        Console.WriteLine(version.FullSemVer);
+    }
+}
+```
+
+Run `dotnet run` from the project directory. The task prints the full semantic
+version, including build metadata when present.
+
+See the [GitVersionCalculator API reference][calculator] for all overloads.
+
+[calculator]: /api/GitVersion.Lib/GitVersionCalculator

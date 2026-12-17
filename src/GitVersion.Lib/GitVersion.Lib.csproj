@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <Description>Calculate GitVersion variables in process from a local Git working tree.</Description>
         <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);PackGitVersionAdapters</TargetsForTfmSpecificBuildOutput>
     </PropertyGroup>
