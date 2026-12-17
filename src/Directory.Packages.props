@@ -30,7 +30,7 @@
     <PackageVersion Include="Serilog.Sinks.Map" Version="2.0.0" />
     <PackageVersion Include="Polly" Version="8.9.1" />
     <PackageVersion Include="Roslynator.Analyzers" Version="5.0.1" />
-    <PackageVersion Include="Roslynator.Formatting.Analyzers" Version="5.0.1" />
+    <PackageVersion Include="Roslynator.Formatting.Analyzers" Version="5.1.0" />
     <!-- specific packages -->
     <PackageVersion Include="Buildalyzer" Version="9.0.0" />
     <PackageVersion Include="JsonSchema.Net.Generation" Version="7.5.0" />
