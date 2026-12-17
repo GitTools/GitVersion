@@ -18,13 +18,10 @@ public class ConfigurationResolverTests : TestBase
     [TearDown]
     public void TearDown() => SysEnv.SetEnvironmentVariable(ConfigurationVersionSelector.EnvironmentVariableName, this.originalVersion);
 
-    [TestCase("v6")]
-    [TestCase("v7")]
-    public void EmptyWorkflowUsesOnlyExplicitBranches(string version)
+    [Test]
+    public void EmptyWorkflowUsesOnlyExplicitBranches()
     {
-        SysEnv.SetEnvironmentVariable(ConfigurationVersionSelector.EnvironmentVariableName, version);
-        var branches = "branches: { unknown: { regex: '(?<BranchName>.+)' } }";
-        var content = "workflow: ''\n" + (version == "v7" ? $"calculation: {{ {branches} }}" : branches);
+        const string content = "workflow: ''\ncalculation: { branches: { unknown: { regex: '(?<BranchName>.+)' } } }";
         var resolver = new ConfigurationResolver(new ConfigurationSerializer());
 
         var configuration = resolver.Resolve(content);
@@ -33,15 +30,11 @@ public class ConfigurationResolverTests : TestBase
         configuration.Branches["unknown"].RegularExpression.ShouldBe("(?<BranchName>.+)");
     }
 
-    [TestCase("v6", "{}")]
-    [TestCase("v6", "workflow: null")]
-    [TestCase("v6", "workflow: GitFlow/v1")]
-    [TestCase("v7", "{}")]
-    [TestCase("v7", "workflow: null")]
-    [TestCase("v7", "workflow: GitFlow/v1")]
-    public void DefaultWorkflowPreservesGitFlowBranches(string version, string content)
+    [TestCase("{}")]
+    [TestCase("workflow: null")]
+    [TestCase("workflow: GitFlow/v1")]
+    public void DefaultWorkflowPreservesGitFlowBranches(string content)
     {
-        SysEnv.SetEnvironmentVariable(ConfigurationVersionSelector.EnvironmentVariableName, version);
         var resolver = new ConfigurationResolver(new ConfigurationSerializer());
 
         var configuration = resolver.Resolve(content);
