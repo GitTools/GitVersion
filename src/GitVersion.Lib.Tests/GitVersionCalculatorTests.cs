@@ -1,3 +1,5 @@
+using GitVersion.OutputVariables;
+
 namespace GitVersion.Lib.Tests;
 
 [TestFixture]
@@ -8,7 +10,8 @@ public class GitVersionCalculatorTests
     {
         using var fixture = new EmptyRepositoryFixture();
         var sha = fixture.MakeATaggedCommit("1.2.3");
-        var result = GitVersionCalculator.Calculate(fixture.RepositoryPath);
+        Func<string, GitVersionVariables> calculate = GitVersionCalculator.Calculate;
+        var result = calculate(fixture.RepositoryPath);
         result.FullSemVer.ShouldBe("1.2.3");
         result.Sha.ShouldBe(sha);
     }

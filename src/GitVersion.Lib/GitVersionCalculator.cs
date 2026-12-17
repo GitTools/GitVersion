@@ -11,8 +11,12 @@ public static class GitVersionCalculator
 {
     /// <summary>Calculates the version at HEAD without fetching, normalizing or writing a cache.</summary>
     /// <param name="repositoryPath">An existing directory in a non-shallow working tree.</param>
+    public static GitVersionVariables Calculate(string repositoryPath) => Calculate(repositoryPath, null);
+
+    /// <summary>Calculates the version at HEAD using the specified configuration file.</summary>
+    /// <param name="repositoryPath">An existing directory in a non-shallow working tree.</param>
     /// <param name="configPath">An absolute or repository-root-relative configuration file, or null for discovery.</param>
-    public static GitVersionVariables Calculate(string repositoryPath, string? configPath = null) =>
+    public static GitVersionVariables Calculate(string repositoryPath, string? configPath) =>
         Calculate(new GitVersionOptions
         {
             WorkingDirectory = repositoryPath,
