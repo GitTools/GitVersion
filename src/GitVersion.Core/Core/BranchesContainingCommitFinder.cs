@@ -24,9 +24,9 @@ internal class BranchesContainingCommitFinder(IRepositoryStore repositoryStore, 
         using (this.logger.StartIndentedScope($"Getting branches containing the commit '{commit.Id}'."))
         {
             var directBranchHasBeenFound = false;
-            this.logger.LogInformation("Trying to find direct branches.");
+            this.logger.LogInformation("Trying to find direct remote branches.");
             var branchList = branches.ToList();
-            foreach (var branch in branchList.Where(branch => BranchTipIsNullOrCommit(branch, commit) && !IncludeTrackedBranches(branch, onlyTrackedBranches)))
+            foreach (var branch in branchList.Where(branch => onlyTrackedBranches && branch.IsRemote && branch.Tip?.Sha == commit.Sha))
             {
                 directBranchHasBeenFound = true;
                 this.logger.LogInformation("Direct branch found: '{Branch}'.", branch);
@@ -39,7 +39,7 @@ internal class BranchesContainingCommitFinder(IRepositoryStore repositoryStore, 
             }
 
             this.logger.LogInformation("No direct branches found, searching through {BranchType} branches.", onlyTrackedBranches ? "tracked" : "all");
-            foreach (var branch in branchList.Where(b => IncludeTrackedBranches(b, onlyTrackedBranches)))
+            foreach (var branch in branchList.Where(b => !onlyTrackedBranches || b.IsTracking))
             {
                 this.logger.LogInformation("Searching for commits reachable from '{Branch}'.", branch);
 
@@ -56,10 +56,4 @@ internal class BranchesContainingCommitFinder(IRepositoryStore repositoryStore, 
             }
         }
     }
-
-    private static bool IncludeTrackedBranches(IBranch branch, bool includeOnlyTracked)
-        => (includeOnlyTracked && branch.IsTracking) || !includeOnlyTracked;
-
-    private static bool BranchTipIsNullOrCommit(IBranch branch, ICommit commit)
-        => branch.Tip == null || branch.Tip.Sha == commit.Sha;
 }

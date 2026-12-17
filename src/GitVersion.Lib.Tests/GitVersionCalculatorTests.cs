@@ -78,12 +78,17 @@ public class GitVersionCalculatorTests
         }
     }
 
-    [Test]
-    public void TrackedBranchFilterAppliesToDetachedHead()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TrackedBranchFilterAppliesToDetachedHead(bool advanceMain)
     {
         using var fixture = new EmptyRepositoryFixture();
         var sha = fixture.MakeATaggedCommit("1.2.3");
-        fixture.MakeACommit();
+        if (advanceMain)
+        {
+            fixture.MakeACommit();
+        }
+
         fixture.Checkout(sha);
         var options = new GitVersionOptions
         {
@@ -92,9 +97,42 @@ public class GitVersionCalculatorTests
         };
         GitVersionCalculator.Calculate(fixture.RepositoryPath).BranchName.ShouldBe("main");
         var result = GitVersionCalculator.Calculate(options);
-        result.BranchName.ShouldNotBe("main");
+        result.BranchName.ShouldBe("(no branch)");
         result.Sha.ShouldBe(sha);
         fixture.Repository.Info.IsHeadDetached.ShouldBeTrue();
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void UntrackedTipCannotDisplaceTrackedBranchOnDetachedHead(bool advanceMain)
+    {
+        using var fixture = new EmptyRepositoryFixture();
+        var sha = fixture.MakeACommit();
+        var repository = fixture.Repository;
+        if (advanceMain)
+        {
+            fixture.MakeACommit();
+        }
+
+        repository.Network.Remotes.Add("origin", "https://example.invalid/repo");
+        repository.Refs.Add("refs/remotes/origin/main", repository.Head.Tip.Id);
+        repository.Config.Set("branch.main.remote", "origin");
+        repository.Config.Set("branch.main.merge", "refs/heads/main");
+        fixture.Checkout(sha);
+        var options = new GitVersionOptions
+        {
+            WorkingDirectory = fixture.RepositoryPath,
+            Settings = { OnlyTrackedBranches = true }
+        };
+
+        var before = GitVersionCalculator.Calculate(options);
+        before.BranchName.ShouldBe(advanceMain ? "main" : "origin/main");
+        fixture.CreateBranch("feature/untracked");
+        var after = GitVersionCalculator.Calculate(options);
+        after.BranchName.ShouldBe(before.BranchName);
+        after.FullSemVer.ShouldBe(before.FullSemVer);
+        after.Sha.ShouldBe(sha);
+        repository.Info.IsHeadDetached.ShouldBeTrue();
     }
 
     [Test]
