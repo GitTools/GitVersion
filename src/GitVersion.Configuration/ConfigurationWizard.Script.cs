@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using SharpYaml;
 
 namespace GitVersion.Configuration;
@@ -26,34 +25,56 @@ internal sealed partial class ConfigurationWizard
         }
         foreach (var assignment in assignments)
         {
-            var parts = assignment.Split('=', 2);
-            if (parts.Length != 2)
-            {
-                throw new WarningException("Use --set path=value.");
-            }
-            var path = ParsePath(parts[0]);
-            var type = WizardField.At(path).Type;
-            object? value;
-            try
-            {
-                value = draft.ParseValue(Nullable.GetUnderlyingType(type) ?? type, parts[1]);
-            }
-            catch (Exception ex) when (ex is FormatException or OverflowException or YamlException or ArgumentException)
-            {
-                throw new WarningException($"Invalid value for --set '{parts[0]}'. {ex.Message}");
-            }
-            if (value == null && (type != typeof(string) && Nullable.GetUnderlyingType(type) == null || path[1] == "merge-message-formats"))
-            {
-                throw new WarningException($"The setting '{parts[0]}' does not support null.");
-            }
-            draft.Set(path, value);
+            draft.ApplyAssignment(assignment);
         }
         return draft.GenerateCandidate();
     }
 
+    private void ApplyAssignment(string assignment)
+    {
+        var parts = assignment.Split('=', 2);
+        if (parts.Length != 2)
+        {
+            throw new WarningException("Use --set path=value.");
+        }
+        var path = ParsePath(parts[0]);
+        var type = WizardField.At(path).Type;
+        object? value;
+        try
+        {
+            value = ParseValue(Nullable.GetUnderlyingType(type) ?? type, parts[1]);
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException or YamlException or ArgumentException)
+        {
+            throw new WarningException($"Invalid value for --set '{parts[0]}'. {ex.Message}");
+        }
+        if (value == null && (type != typeof(string) && Nullable.GetUnderlyingType(type) == null || path[1] == "merge-message-formats"))
+        {
+            throw new WarningException($"The setting '{parts[0]}' does not support null.");
+        }
+        Set(path, value);
+    }
+
+    // A literal dot in a branch or merge format name is escaped as \.
+    private static string[] SplitPath(string name)
+    {
+        var segments = new List<string>();
+        var start = 0;
+        for (var i = 0; i < name.Length; i++)
+        {
+            if (name[i] == '.' && (i == 0 || name[i - 1] != '\\'))
+            {
+                segments.Add(name[start..i].Replace(@"\.", ".", StringComparison.Ordinal));
+                start = i + 1;
+            }
+        }
+        segments.Add(name[start..].Replace(@"\.", ".", StringComparison.Ordinal));
+        return [.. segments];
+    }
+
     private static string[] ParsePath(string name)
     {
-        var path = Regex.Split(name, @"(?<!\\)\.").Select(part => part.Replace(@"\.", ".", StringComparison.Ordinal)).ToArray();
+        var path = SplitPath(name);
         if (path.Length >= 2 && path.All(part => !string.IsNullOrWhiteSpace(part)))
         {
             try

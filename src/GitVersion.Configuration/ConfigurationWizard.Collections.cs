@@ -1,12 +1,15 @@
 using System.Text.RegularExpressions;
+using static GitVersion.Configuration.ConfigurationDocumentMapper;
 
 namespace GitVersion.Configuration;
 
 internal sealed partial class ConfigurationWizard
 {
+    private const string RemoveAction = "Remove";
+
     private IEnumerable<string> Keys(string map)
     {
-        IEnumerable<string> inheritedKeys = map == "branches"
+        IEnumerable<string> inheritedKeys = map == BranchesPropertyName
             ? this.inherited.Branches.Keys : this.inherited.MergeMessageFormats.Keys;
         return inheritedKeys.Union(ExplicitKeys(map)).Order(StringComparer.Ordinal);
     }
@@ -62,7 +65,7 @@ internal sealed partial class ConfigurationWizard
         {
             var choices = Keys(path[1]).Select(key => $"Edit {key}").ToList();
             choices.Add("Add entry");
-            if (path[0] == "calculation" && path[1] == "branches")
+            if (path[0] == CalculationSectionName && path[1] == BranchesPropertyName)
             {
                 choices.Add("Discover local branches");
             }
@@ -104,7 +107,7 @@ internal sealed partial class ConfigurationWizard
         bool Matches(WizardOverride item) => item.Path.Length >= 3 && item.Path[1] == map && item.Path[2] == key;
         if (action == "Remove entry")
         {
-            if (this.ui.Ask($"Remove all explicit settings for {key}?", "Back", "Remove") == "Remove")
+            if (this.ui.Ask($"Remove all explicit settings for {key}?", "Back", RemoveAction) == RemoveAction)
             {
                 this.changes.RemoveAll(item => Matches(item));
             }
@@ -146,12 +149,12 @@ internal sealed partial class ConfigurationWizard
             return;
         }
         var name = choice[7..];
-        if (!Keys("branches").Contains(name))
+        if (!Keys(BranchesPropertyName).Contains(name))
         {
-            Set(["calculation", "branches", name, "regex"], $"^{Regex.Escape(name)}$");
-            Set(["calculation", "branches", name, "source-branches"], new List<object?>());
+            Set([CalculationSectionName, BranchesPropertyName, name, "regex"], $"^{Regex.Escape(name)}$");
+            Set([CalculationSectionName, BranchesPropertyName, name, "source-branches"], new List<object?>());
         }
-        string[] path = ["calculation", "branches", name];
+        string[] path = [CalculationSectionName, BranchesPropertyName, name];
         EditField(WizardField.At(path), path);
     }
 
@@ -189,12 +192,12 @@ internal sealed partial class ConfigurationWizard
 
     private void ChangeItem(List<string> items, int index)
     {
-        switch (this.ui.Ask(items[index], "Edit", "Remove", "Move up", "Move down", "Back"))
+        switch (this.ui.Ask(items[index], "Edit", RemoveAction, "Move up", "Move down", "Back"))
         {
             case "Edit":
                 items[index] = this.ui.Input("Item") ?? items[index];
                 break;
-            case "Remove":
+            case RemoveAction:
                 items.RemoveAt(index);
                 break;
             case "Move up" when index > 0:

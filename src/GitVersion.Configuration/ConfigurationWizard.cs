@@ -28,6 +28,8 @@ internal sealed record WizardPrompts(Func<string, string[], string> Select, Func
 
 internal sealed partial class ConfigurationWizard
 {
+    private const string SwitchWorkflowAction = "Switch workflow";
+
     private static readonly string[] Guided =
     [
         "calculation.tag-prefix", "calculation.next-version", "calculation.mode",
@@ -101,8 +103,8 @@ internal sealed partial class ConfigurationWizard
         {
             while (true)
             {
-                var mode = ui.Ask($"Edit {path} ({draft.workflow})", "Guided", "Advanced", "Switch workflow");
-                if (mode == "Switch workflow")
+                var mode = ui.Ask($"Edit {path} ({draft.workflow})", "Guided", "Advanced", SwitchWorkflowAction);
+                if (mode == SwitchWorkflowAction)
                 {
                     draft.SwitchWorkflow();
                     continue;
@@ -173,8 +175,8 @@ internal sealed partial class ConfigurationWizard
         while (true)
         {
             var choice = this.ui.Ask($"{mode} setup — {this.workflow}",
-                [.. options, "Search", "Switch workflow", "Continue", "Back"]);
-            if (choice == "Switch workflow")
+                [.. options, "Search", SwitchWorkflowAction, "Continue", "Back"]);
+            if (choice == SwitchWorkflowAction)
             {
                 SwitchWorkflow();
                 continue;

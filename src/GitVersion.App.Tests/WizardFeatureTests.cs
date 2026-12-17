@@ -201,6 +201,18 @@ public class WizardFeatureTests
     }
 
     [Test]
+    public void EscapedDotsInBranchNamesSurviveAssignmentAndRemoval()
+    {
+        const string prefix = @"calculation.branches.release/1\.2\.3.";
+        var yaml = ConfigurationWizard.Script(null, "GitFlow/v1",
+            [prefix + "regex=^release/", prefix + "source-branches=[main]", prefix + "label=rc"], [], this.resolver);
+        this.resolver.Resolve(yaml).Branches["release/1.2.3"].Label.ShouldBe("rc");
+        var updated = ConfigurationWizard.Script(yaml, null, [], [prefix + "label"], this.resolver);
+        updated.ShouldContain("release/1.2.3");
+        updated.ShouldNotContain("label:");
+    }
+
+    [Test]
     public void ScriptedListAndBranchRulesRemainSparse()
     {
         var result = ConfigurationWizard.Script(null, "GitHubFlow/v1",

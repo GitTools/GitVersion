@@ -90,7 +90,11 @@ internal sealed class WizardYaml(string source)
     private Node Find(string[] path)
     {
         var parser = Parser.CreateParser(new StringReader(this.text));
-        while (parser.MoveNext() && parser.Current is StreamStart or DocumentStart) { }
+        do
+        {
+            parser.MoveNext();
+        }
+        while (parser.Current is StreamStart or DocumentStart);
         if (parser.Current is StreamEnd)
         {
             return new(this.text.Length, this.text.Length, false, [], []);
