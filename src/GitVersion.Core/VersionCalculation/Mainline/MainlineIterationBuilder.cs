@@ -10,7 +10,6 @@ internal sealed class MainlineIterationBuilder(
     ITaggedSemanticVersionService taggedSemanticVersionService,
     IEnvironment environment)
 {
-    private static readonly IIgnoreConfiguration NoIgnoredCommits = new UnfilteredConfiguration();
     private int iterationCounter;
     private readonly HashSet<ICommit> recordedCommits = [];
     private readonly HashSet<ICommit> unresolvedBranchPoints = [];
@@ -22,7 +21,7 @@ internal sealed class MainlineIterationBuilder(
     {
         this.recordedCommits.Clear();
         this.unresolvedBranchPoints.Clear();
-        var commitsInReverseOrder = Context.CurrentBranchCommits;
+        var commitsInReverseOrder = Context.CurrentBranchCommitsBeforeIgnore;
         var branchConfiguration = Context.Configuration.GetBranchConfiguration(Context.CurrentBranch);
         var iteration = CreateIteration(
             branchName: Context.CurrentBranch.Name,
@@ -226,7 +225,7 @@ internal sealed class MainlineIterationBuilder(
             return;
         }
         Lazy<IReadOnlyCollection<ICommit>> mergedCommitsInReverseOrderLazy = new(
-            () => repositoryStore.GetCommitLog(item.Parents[0], item.Parents[1], NoIgnoredCommits)
+            () => repositoryStore.GetCommitLog(item.Parents[0], item.Parents[1], EmptyIgnoreConfiguration.Instance)
         );
 
         if ((state.Configuration.TrackMergeMessage ?? Context.Configuration.TrackMergeMessage) != true
@@ -246,7 +245,7 @@ internal sealed class MainlineIterationBuilder(
         if (childConfiguration.IsMainBranch == true && state.Configuration.IsMainBranch != true)
         {
             mergedCommitsInReverseOrderLazy = new(
-                () => repositoryStore.GetCommitLog(item.Parents[1], item.Parents[0], NoIgnoredCommits)
+                () => repositoryStore.GetCommitLog(item.Parents[1], item.Parents[0], EmptyIgnoreConfiguration.Instance)
             );
             childConfiguration = state.Configuration;
             childBranchName = iteration.BranchName;
@@ -336,17 +335,6 @@ internal sealed class MainlineIterationBuilder(
     }
 
     // Construction retains Git topology; commit ignore rules belong to calculation.
-    private sealed class UnfilteredConfiguration : IIgnoreConfiguration
-    {
-        private static readonly IReadOnlySet<string> Empty = new HashSet<string>();
-        public DateTimeOffset? Before => null;
-        public IReadOnlySet<string> Branches => Empty;
-        public IReadOnlySet<string> Paths => Empty;
-        public IReadOnlySet<string> Shas => Empty;
-        public IReadOnlySet<string> Tags => Empty;
-        public bool IsEmpty => true;
-    }
-
     private sealed class TraversalState(
         IBranchConfiguration configuration,
         ReferenceName branchName,

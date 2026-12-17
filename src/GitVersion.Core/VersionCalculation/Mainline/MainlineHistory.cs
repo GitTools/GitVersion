@@ -115,6 +115,14 @@ internal sealed class MainlineHistory(
     {
         foreach (var commit in GetLocalCommitsInReverseOrder(iteration, tip))
         {
+            // Keep the transition for configuration inheritance, but an ignored
+            // branch point must not introduce a synthetic increment.
+            if (commit.IsDummy && commit.Predecessor is { } boundary
+                && !Configuration.Ignore.IsEmpty && !Configuration.Ignore.Filter([boundary.Value]).Any())
+            {
+                continue;
+            }
+
             if (Configuration.Ignore.IsEmpty || Configuration.Ignore.Filter([commit.Value]).Any())
             {
                 yield return (commit, null);

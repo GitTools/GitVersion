@@ -25,7 +25,7 @@ internal abstract class CommitOnTrunkBranchedBase(IEnvironment environment) : II
         }
 
         var incrementForcedByBranch = iteration.Configuration.Increment == IncrementStrategy.Inherit
-            ? context.EffectiveConfiguration.Increment.ToVersionField()
+            ? effectiveConfiguration.Increment.ToVersionField()
             : iteration.Configuration.Increment.ToVersionField();
         context.Increment = incrementForcedByBranch;
 

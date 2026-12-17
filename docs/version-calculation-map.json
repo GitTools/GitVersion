@@ -86,6 +86,8 @@
       ],
       "tests": [
         "src/GitVersion.Core.Tests/Mainline",
+        "src/GitVersion.Core.Tests/IntegrationTests/IgnoreCommitScenarios.cs",
+        "src/GitVersion.Core.Tests/IntegrationTests/IgnoredBranchPointScenarios.cs",
         "src/GitVersion.Core.Tests/VersionCalculation/MainlineIterationTests.cs",
         "src/GitVersion.Core.Tests/VersionCalculation/MainlineHistoryTests.cs",
         "src/GitVersion.Core.Tests/VersionCalculation/MainlineIterationConstructionTests.cs",

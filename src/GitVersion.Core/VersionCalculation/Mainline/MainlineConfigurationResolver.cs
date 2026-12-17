@@ -22,7 +22,7 @@ internal sealed class MainlineConfigurationResolver(
             return GetOrCreateConfiguration(iteration.Configuration);
         }
 
-        var commit = iteration.Commits.FirstOrDefault();
+        var commit = iteration.Commits.LastOrDefault();
         if (commit is null && iteration.HasParentIteration)
         {
             commit = this.commitResolver.Resolve(iteration, iteration.BranchedFrom);

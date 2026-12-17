@@ -1,9 +1,9 @@
 flowchart TD
     Enabled["Mainline enabled"] --> Tags["MainlineIterationBuilder:<br/>gather eligible tags and branch context"]
-    Tags --> Traverse["Record introduced history recursively;<br/>bound nested ownership to the enclosing range"]
+    Tags --> Traverse["Retain ignored branch points and record introduced history recursively;<br/>bound nested ownership to the enclosing range"]
     Traverse --> State["Reference raw branch points and merge ranges;<br/>continue to required source release boundaries"]
     State --> Calculate["MainlineVersionCalculator:<br/>select tag boundaries and follow recorded ancestry;<br/>history construction is complete"]
-    Calculate --> Pre["Select shared introduced nodes for independent sources;<br/>enrich version and increment context"]
+    Calculate --> Pre["Select shared introduced nodes for independent sources;<br/>exclude ignored increments and tags"]
     Pre --> Rules["Apply matching trunk/non-trunk rules"]
     Rules --> Post["Clean up context after each commit"]
     Post --> Fold["Fold baseline operands<br/>and increment operators"]

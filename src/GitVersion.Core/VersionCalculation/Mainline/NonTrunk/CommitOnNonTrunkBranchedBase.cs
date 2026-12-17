@@ -15,12 +15,8 @@ internal abstract class CommitOnNonTrunkBranchedBase(IEnvironment environment) :
     {
         context.BaseVersionSource = commit.Value;
 
-        var incrementForcedByBranch = iteration.Configuration.Increment == IncrementStrategy.Inherit
-            ? context.EffectiveConfiguration.Increment.ToVersionField()
-            : iteration.Configuration.Increment.ToVersionField();
-        context.Increment = context.Increment.Consolidate(incrementForcedByBranch);
-
         var iterationEffectiveConfiguration = context.IterationConfiguration;
+        context.Increment = context.Increment.Consolidate(iterationEffectiveConfiguration.Increment.ToVersionField());
         context.Label = iterationEffectiveConfiguration.GetBranchSpecificLabel(iteration.BranchName, null, environment, context.CurrentCommit) ?? context.Label;
         context.ForceIncrement = true;
 
