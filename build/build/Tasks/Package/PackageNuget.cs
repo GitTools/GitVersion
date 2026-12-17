@@ -23,7 +23,6 @@ public class PackageNuget : FrostingTask<BuildContext>
             MSBuildSettings = context.MsBuildSettings,
         };
 
-        // GitVersion.MsBuild, global tool & core
         context.DotNetPack("./src/GitVersion.Core", settings);
         context.DotNetPack("./src/GitVersion.Lib", settings);
 
@@ -47,6 +46,7 @@ public class PackageNuget : FrostingTask<BuildContext>
 
         PackageContentsValidation.ValidatePackages(
             context.GetFiles($"{Paths.Nuget}/GitVersion.Tool*.nupkg").Select(package => package.FullPath),
-            context.GetFiles($"{Paths.Nuget}/GitVersion.MsBuild*.nupkg").Select(package => package.FullPath));
+            context.GetFiles($"{Paths.Nuget}/GitVersion.MsBuild*.nupkg").Select(package => package.FullPath),
+            context.GetFiles($"{Paths.Nuget}/GitVersion.Lib.*.nupkg").Select(package => package.FullPath));
     }
 }

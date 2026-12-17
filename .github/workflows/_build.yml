@@ -118,6 +118,10 @@ jobs:
         shell: pwsh
         run: dotnet run/build.dll --target=PackageValidateCollected
 
+      - name: Test GitVersion.Lib from collected packages
+        shell: bash
+        run: bash tests/scripts/test-library.sh artifacts/packages/nuget
+
       - name: Upload complete NuGet set
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

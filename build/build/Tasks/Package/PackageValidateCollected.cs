@@ -11,7 +11,7 @@ public sealed class PackageValidateCollected : FrostingTask<BuildContext>
     {
         var root = new DirectoryPath(context.Argument(Arguments.PackageDirectory, Paths.Packages.FullPath));
         var packages = context.GetFiles($"{root}/nuget/*.nupkg");
-        var packageIds = new[] { "GitVersion.Tool" }.Concat(context.NativeRuntimes.Values
+        var packageIds = new[] { "GitVersion.Tool", "GitVersion.Core", "GitVersion.Lib" }.Concat(context.NativeRuntimes.Values
             .SelectMany(runtimes => runtimes).Select(runtime => $"GitVersion.Tool.{runtime}"));
         string? version = null;
         foreach (var id in packageIds)
