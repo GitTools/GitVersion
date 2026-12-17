@@ -18,7 +18,7 @@ namespace GitVersion.Git;
 /// repository and fails the walk with a <see cref="GitObjectStoreException"/>, matching
 /// libgit2, instead of silently truncating history.
 /// </remarks>
-internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet<GitObjectId>? shallowCommits = null)
+internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet<GitObjectId>? shallowCommits = null, Lazy<GitCommitGraphIndex?>? commitGraph = null)
 {
     // The number of uninteresting commits to look at after running out of interesting ones,
     // matching git's slop heuristic for clock-skewed histories.
@@ -28,12 +28,14 @@ internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet
     private readonly IReadOnlySet<GitObjectId> shallowCommits = shallowCommits ?? new HashSet<GitObjectId>();
     private readonly ConcurrentDictionary<GitObjectId, GitCommit?> commitCache = new();
 
+    internal GitCommitGraphIndex? Graph => this.shallowCommits.Count == 0 ? commitGraph?.Value : null;
+
     /// <summary>
     /// Walks the commits described by <paramref name="options"/> and returns them in order.
     /// </summary>
     /// <param name="options">The walk description.</param>
     /// <returns>The commits, in the requested order.</returns>
-    public IReadOnlyList<GitCommit> Walk(GitRevisionWalkOptions options)
+    public IReadOnlyList<GitObjectId> Walk(GitRevisionWalkOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -45,7 +47,7 @@ internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet
             result.Reverse();
         }
 
-        return [.. result.Select(node => node.Commit)];
+        return [.. result.Select(node => node.Id)];
     }
 
     /// <summary>
@@ -62,7 +64,19 @@ internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet
             return TryLoad(first) is null ? null : first;
         }
 
-        var candidates = PaintDownToCommon(first, second);
+        // Generation order is safe for a unique merge base. Keep the original
+        // date-based choice when there are several independent candidates.
+        if (Graph is { } graph)
+        {
+            var accelerated = PaintDownToCommon(first, second, graph);
+            if (accelerated is { Count: 1 } && TryLoad(first) is not null && TryLoad(second) is not null
+                && TryLoad(accelerated[0]) is not null)
+            {
+                return accelerated[0];
+            }
+        }
+
+        var candidates = PaintDownToCommon(first, second)!;
 
         return candidates.Count switch
         {
@@ -102,9 +116,9 @@ internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet
         return reachable;
     }
 
-    private List<GitObjectId> PaintDownToCommon(GitObjectId first, GitObjectId second)
+    private List<GitObjectId>? PaintDownToCommon(GitObjectId first, GitObjectId second, GitCommitGraphIndex? graph = null)
     {
-        var walk = new PaintDownWalk(this);
+        var walk = new PaintDownWalk(this, graph);
         walk.Enqueue(first, PaintDownWalk.FlagFirst);
         walk.Enqueue(second, PaintDownWalk.FlagSecond);
         return walk.Run();
@@ -112,13 +126,14 @@ internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet
 
     /// <summary>
     /// The paint-down-to-common walk of <c>git merge-base</c>: descend from both tips in
-    /// date order, painting each commit with the tips that reach it; commits reached by
+    /// date order (or generation order when available), painting each commit with the tips
+    /// that reach it; commits reached by
     /// both are candidates, and everything below a candidate is stale. The number of
     /// queued non-stale entries is tracked incrementally: libgit2 rescans its whole queue
     /// per iteration to decide whether anything interesting remains, which is quadratic
     /// on the hottest path of version calculation. The count is equivalent to that scan.
     /// </summary>
-    private sealed class PaintDownWalk(GitRevisionWalker walker)
+    private sealed class PaintDownWalk(GitRevisionWalker walker, GitCommitGraphIndex? graph)
     {
         public const int FlagFirst = 1;
         public const int FlagSecond = 2;
@@ -128,18 +143,20 @@ internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet
         private readonly Dictionary<GitObjectId, int> flags = [];
         private readonly Dictionary<GitObjectId, int> queuedCounts = [];
         private readonly List<GitObjectId> candidates = [];
-        private readonly PriorityQueue<GitCommit, (long Time, long Sequence)> queue = new(TimeDescendingComparer.Instance);
+        private readonly PriorityQueue<(GitObjectId Sha, IReadOnlyList<GitObjectId> Parents), (uint Generation, long Time, long Sequence)> queue = new(HistoryPriorityComparer.Instance);
         private long sequence;
         private int interesting;
 
-        public List<GitObjectId> Run()
+        private bool missingEntry;
+
+        public List<GitObjectId>? Run()
         {
-            while (this.interesting > 0)
+            while (this.interesting > 0 && !this.missingEntry)
             {
                 Process(this.queue.Dequeue());
             }
 
-            return this.candidates;
+            return this.missingEntry ? null : this.candidates;
         }
 
         public void Enqueue(GitObjectId id, int newFlags)
@@ -159,19 +176,33 @@ internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet
                 MarkQueuedEntriesStale(id);
             }
 
-            if (walker.TryLoad(id) is { } commit)
+            if (graph is not null)
             {
-                this.queue.Enqueue(commit, (commit.CommitterWhen.ToUnixTimeSeconds(), this.sequence++));
-                this.queuedCounts[id] = this.queuedCounts.GetValueOrDefault(id) + 1;
-
-                if ((updated & FlagStale) == 0)
+                if (graph.TryGetEntry(id) is not { } entry || !walker.objectStore.ContainsObject(id))
                 {
-                    this.interesting++;
+                    this.missingEntry = true;
+                    return;
                 }
+
+                this.queue.Enqueue((id, entry.Parents), (entry.Generation, entry.Time, this.sequence++));
+            }
+            else if (walker.TryLoad(id) is { } commit)
+            {
+                this.queue.Enqueue((id, commit.Parents), (0, commit.CommitterWhen.ToUnixTimeSeconds(), this.sequence++));
+            }
+            else
+            {
+                return;
+            }
+
+            this.queuedCounts[id] = this.queuedCounts.GetValueOrDefault(id) + 1;
+            if ((updated & FlagStale) == 0)
+            {
+                this.interesting++;
             }
         }
 
-        private void Process(GitCommit commit)
+        private void Process((GitObjectId Sha, IReadOnlyList<GitObjectId> Parents) commit)
         {
             var commitFlags = this.flags[commit.Sha];
             this.queuedCounts[commit.Sha]--;
@@ -198,7 +229,11 @@ internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet
 
             foreach (var parentId in commit.Parents)
             {
-                walker.LoadParent(parentId);
+                if (graph is null)
+                {
+                    walker.LoadParent(parentId);
+                }
+
                 Enqueue(parentId, paint);
             }
         }
@@ -674,27 +709,40 @@ internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet
             return node;
         }
 
-        private void Parse(WalkNode node)
-        {
-            if (!node.Parsed && walker.TryLoad(node.Id) is { } commit)
-            {
-                Populate(node, commit);
-            }
-        }
+        private void Parse(WalkNode node) => Parse(node, required: false);
 
-        private void ParseParent(WalkNode node)
-        {
-            if (!node.Parsed)
-            {
-                Populate(node, walker.LoadParent(node.Id));
-            }
-        }
+        private void ParseParent(WalkNode node) => Parse(node, required: true);
 
-        private void Populate(WalkNode node, GitCommit commit)
+        private void Parse(WalkNode node, bool required)
         {
-            node.Commit = commit;
-            node.Time = commit.CommitterWhen.ToUnixTimeSeconds();
-            node.Parents.AddRange(commit.Parents.Select(LookupNode));
+            if (node.Parsed)
+            {
+                return;
+            }
+
+            if (walker.Graph?.TryGetEntry(node.Id) is { } entry && walker.objectStore.ContainsObject(node.Id))
+            {
+                node.Time = entry.Time;
+                foreach (var parent in entry.Parents)
+                {
+                    node.Parents.Add(LookupNode(parent));
+                }
+            }
+            else
+            {
+                var commit = required ? walker.LoadParent(node.Id) : walker.TryLoad(node.Id);
+                if (commit is null)
+                {
+                    return;
+                }
+
+                node.Time = commit.CommitterWhen.ToUnixTimeSeconds();
+                foreach (var parent in commit.Parents)
+                {
+                    node.Parents.Add(LookupNode(parent));
+                }
+            }
+
             node.Parsed = true;
         }
     }
@@ -702,7 +750,6 @@ internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet
     private sealed class WalkNode(GitObjectId id)
     {
         public GitObjectId Id { get; } = id;
-        public GitCommit Commit { get; set; } = null!;
         public long Time { get; set; }
         public List<WalkNode> Parents { get; } = [];
         public bool Parsed { get; set; }
@@ -818,12 +865,18 @@ internal sealed class GitRevisionWalker(GitObjectStore objectStore, IReadOnlySet
         }
     }
 
-    private sealed class TimeDescendingComparer : IComparer<(long Time, long Sequence)>
+    private sealed class HistoryPriorityComparer : IComparer<(uint Generation, long Time, long Sequence)>
     {
-        public static TimeDescendingComparer Instance { get; } = new();
+        public static HistoryPriorityComparer Instance { get; } = new();
 
-        public int Compare((long Time, long Sequence) x, (long Time, long Sequence) y)
+        public int Compare((uint Generation, long Time, long Sequence) x, (uint Generation, long Time, long Sequence) y)
         {
+            var byGeneration = y.Generation.CompareTo(x.Generation);
+            if (byGeneration != 0)
+            {
+                return byGeneration;
+            }
+
             var byTime = y.Time.CompareTo(x.Time);
             return byTime != 0 ? byTime : x.Sequence.CompareTo(y.Sequence);
         }

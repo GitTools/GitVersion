@@ -137,6 +137,25 @@ internal sealed class GitPack : IDisposable
         this.cache.Dispose();
     }
 
+    // Pin the same readable handle used by GetPackStream. An index can
+    // survive removal of the pack between discovery and the first read.
+    internal bool HasData
+    {
+        get
+        {
+            try
+            {
+                return this.packStream.Value.CanRead;
+            }
+            catch (FileNotFoundException)
+            {
+                return false;
+            }
+        }
+    }
+
+    internal bool ContainsObject(GitObjectId id) => GetOffset(id) is not null && HasData;
+
     private long? GetOffset(GitObjectId objectId)
     {
         if (this.offsets.TryGetValue(objectId, out var cachedOffset))

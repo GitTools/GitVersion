@@ -1,4 +1,5 @@
 using LibGit2Sharp;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GitVersion.Git.Managed.Tests;
 
@@ -112,7 +113,7 @@ public class GitRevisionWalkerTests
         options.Include.Add(GitObjectId.Parse(second));
 
         using var store = repository.OpenObjectStore();
-        var actual = new GitRevisionWalker(store).Walk(options).Select(commit => commit.Sha.ToString()).ToList();
+        var actual = new GitRevisionWalker(store).Walk(options).Select(id => id.ToString()).ToList();
 
         using var libgit2 = new Repository(repository.RepositoryPath);
         var filter = new global::LibGit2Sharp.CommitFilter
@@ -206,11 +207,12 @@ public class GitRevisionWalkerTests
         var options = new GitRevisionWalkOptions();
         options.Include.Add(repository.ResolveId("HEAD"));
 
-        var walked = new GitRevisionWalker(store, layout.ReadShallowCommits().ToHashSet()).Walk(options);
+        var walker = new GitRevisionWalker(store, layout.ReadShallowCommits().ToHashSet());
+        var walked = walker.Walk(options);
 
         walked.Count.ShouldBe(3);
-        walked[^1].Sha.ShouldBe(GitObjectId.Parse(boundary));
-        walked[^1].Parents.ShouldBeEmpty();
+        walked[^1].ShouldBe(GitObjectId.Parse(boundary));
+        walker.TryLoadCommit(walked[^1]).ShouldNotBeNull().Parents.ShouldBeEmpty();
     }
 
     [Test]
@@ -230,6 +232,27 @@ public class GitRevisionWalkerTests
 
         exception.ObjectNotFound.ShouldBeTrue();
         exception.Message.ShouldContain(missingParent);
+    }
+
+    [Test]
+    public void StaleGraphCannotHideAMissingAncestorOrSeed()
+    {
+        using var repository = CreateLinearRepository();
+        repository.Run("commit-graph", "write", "--reachable");
+        var tip = repository.ResolveId("HEAD");
+        var missing = repository.ResolveId("HEAD~2");
+        var ancestor = repository.ResolveId("HEAD~4");
+        DeleteLooseObject(repository, missing.ToString());
+
+        using var store = repository.OpenObjectStore();
+        var graph = GitCommitGraphIndex.TryOpen(repository.GitDirectory).ShouldNotBeNull();
+        var walker = new GitRevisionWalker(store, commitGraph: new(() => graph));
+        Should.Throw<GitObjectStoreException>(() => walker.Walk(new() { Include = { tip } }))
+            .Message.ShouldContain(missing.ToString());
+        Should.Throw<GitObjectStoreException>(() => walker.Walk(new() { Include = { missing } }))
+            .ObjectNotFound.ShouldBeTrue();
+        Should.Throw<GitObjectStoreException>(() => walker.FindMergeBase(tip, ancestor))
+            .Message.ShouldContain(missing.ToString());
     }
 
     [Test]
@@ -254,7 +277,7 @@ public class GitRevisionWalkerTests
         }
 
         using var store = repository.OpenObjectStore();
-        var actual = new GitRevisionWalker(store).Walk(options).Select(commit => commit.Sha.ToString()).ToList();
+        var actual = new GitRevisionWalker(store).Walk(options).Select(id => id.ToString()).ToList();
 
         using var libgit2 = new Repository(repository.RepositoryPath);
         var filter = new global::LibGit2Sharp.CommitFilter
@@ -273,6 +296,11 @@ public class GitRevisionWalkerTests
 
         actual.ShouldBe(expected, $"sort: {options.Sort}, firstParent: {options.FirstParentOnly}, exclude: {excludeSha}");
         actual.ShouldNotBeEmpty();
+
+        repository.Run("commit-graph", "write", "--reachable");
+        var graph = GitCommitGraphIndex.TryOpen(repository.GitDirectory).ShouldNotBeNull();
+        var indexed = new GitRevisionWalker(store, commitGraph: new(() => graph));
+        indexed.Walk(options).Select(id => id.ToString()).ShouldBe(expected);
     }
 
     private static void AssertMergeBaseParity(GitTestRepository repository, string first, string second)
@@ -286,6 +314,168 @@ public class GitRevisionWalkerTests
         expected.ShouldNotBeNull();
         actual.ShouldNotBeNull();
         actual.Value.ToString().ShouldBe(expected.Sha);
+
+        repository.Run("commit-graph", "write", "--reachable");
+        var graph = GitCommitGraphIndex.TryOpen(repository.GitDirectory).ShouldNotBeNull();
+        var accelerated = new GitRevisionWalker(store, commitGraph: new(() => graph));
+        accelerated.FindMergeBase(GitObjectId.Parse(first), GitObjectId.Parse(second)).ShouldBe(actual);
+    }
+
+    [Test]
+    public void CommitGraphUsesTopologicalLevelsAndHandlesUnindexedTips()
+    {
+        using var repository = CreateLinearRepository();
+        repository.Run("commit-graph", "write", "--reachable");
+        var graph = GitCommitGraphIndex.TryOpen(repository.GitDirectory).ShouldNotBeNull();
+        var tip = repository.ResolveId("HEAD");
+        var parent = repository.ResolveId("HEAD^");
+        var entry = graph.TryGetEntry(tip).ShouldNotBeNull();
+        entry.Parents.ToArray().ShouldBe(new[] { parent });
+        entry.Generation.ShouldBe(graph.TryGetEntry(parent).ShouldNotBeNull().Generation + 1);
+        entry.Time.ShouldBe(long.Parse(repository.Run("show", "-s", "--format=%ct", "HEAD").Trim(), System.Globalization.CultureInfo.InvariantCulture));
+
+        repository.WriteFile("new.txt", "new");
+        var newTip = GitObjectId.Parse(repository.Commit("not yet in the graph"));
+        graph.TryGetEntry(newTip).ShouldBeNull();
+
+        using var store = repository.OpenObjectStore();
+        var accelerated = new GitRevisionWalker(store, commitGraph: new(() => graph));
+        accelerated.FindMergeBase(tip, parent).ShouldBe(parent);
+        accelerated.FindMergeBase(newTip, parent).ShouldBe(parent);
+    }
+
+    [Test]
+    public void CommitGraphPreservesMergeParentOrder()
+    {
+        using var repository = CreateMergedRepository();
+        repository.Run("commit-graph", "write", "--reachable");
+        var graph = GitCommitGraphIndex.TryOpen(repository.GitDirectory).ShouldNotBeNull();
+        var entry = graph.TryGetEntry(repository.ResolveId("HEAD")).ShouldNotBeNull();
+        entry.Parents.ToArray().ShouldBe(new[] { repository.ResolveId("HEAD^1"), repository.ResolveId("HEAD^2") });
+    }
+
+    [Test]
+    public void OctopusMergeFallsBackToObjectStore()
+    {
+        using var repository = CreateOctopusRepository();
+        repository.Run("commit-graph", "write", "--reachable");
+        var graph = GitCommitGraphIndex.TryOpen(repository.GitDirectory).ShouldNotBeNull();
+        var tip = repository.ResolveId("HEAD");
+        graph.TryGetEntry(tip).ShouldBeNull();
+
+        using var store = repository.OpenObjectStore();
+        var walker = new GitRevisionWalker(store, commitGraph: new(() => graph));
+        walker.FindMergeBase(tip, repository.ResolveId("b2")).ShouldBe(repository.ResolveId("b2"));
+    }
+
+    [Test]
+    public void IndexedHistoryPreservesTipContinuationAndCommitDetails()
+    {
+        using var repository = CreateLinearRepository();
+        repository.Run("commit-graph", "write", "--reachable");
+        using var managed = OpenManaged(repository);
+        var commits = managed.Head.Commits;
+        var graph = managed.Session.Walker.Graph.ShouldNotBeNull();
+        graph.IsLatest(repository.ResolveId("HEAD")).ShouldBeTrue();
+        graph.IsLatest(repository.ResolveId("HEAD^")).ShouldBeFalse();
+        var tip = commits.First();
+        tip.Sha.ShouldBe(repository.RevParse("HEAD"));
+        var parent = commits.Skip(1).First();
+        parent.Sha.ShouldBe(repository.RevParse("HEAD^"));
+        parent.Message.TrimEnd().ShouldBe(repository.Run("show", "-s", "--format=%B", "HEAD^").TrimEnd());
+        parent.When.Offset.ShouldBe(TimeSpan.FromHours(2));
+        parent.Parents.Single().Sha.ShouldBe(repository.RevParse("HEAD~2"));
+        commits.First().ShouldBeSameAs(tip);
+    }
+
+    private static ManagedGitRepository OpenManaged(GitTestRepository repository)
+    {
+        var managed = new ManagedGitRepository(
+            NullLogger<ManagedGitRepository>.Instance,
+            new GitCliMutator(NullLogger<GitCliMutator>.Instance, new GitCliExecutor(NullLogger<GitCliExecutor>.Instance)));
+        managed.DiscoverRepository(repository.GitDirectory);
+        return managed;
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ReachableCandidatesRespectBranchAncestryAndInputOrder(bool cached)
+    {
+        using var repository = CreateMergedRepository();
+        repository.Run("commit-graph", "write", "--reachable");
+        using var managed = OpenManaged(repository);
+        var session = managed.Session;
+        var feature = session.GetCommit(repository.ResolveId("feature"));
+        var main = session.GetCommit(repository.ResolveId("HEAD^1"));
+        var root = session.GetCommit(repository.ResolveId("v0"));
+        var branch = ManagedCommitCollection.ReachableFrom(managed, feature);
+        if (cached)
+        {
+            branch.ToArray().Length.ShouldBe(3);
+        }
+
+        ICommit[] candidates = [root, main, feature];
+        branch.TryGetReachable(candidates).ShouldNotBeNull().ShouldBe(new ICommit[] { root, feature });
+        var merged = (IReachableCommitSearch)managed.Head.Commits;
+        merged.TryGetReachable(candidates).ShouldNotBeNull().ShouldBe(candidates);
+    }
+
+    [Test]
+    public void ReachableCandidatesFallBackForUnindexedTip()
+    {
+        using var repository = CreateLinearRepository();
+        repository.Run("commit-graph", "write", "--reachable");
+        repository.WriteFile("extra.txt", "extra");
+        repository.Commit("unindexed");
+        using var managed = OpenManaged(repository);
+        var search = (IReachableCommitSearch)managed.Head.Commits;
+        search.TryGetReachable([managed.Session.GetCommit(repository.ResolveId("HEAD^"))]).ShouldBeNull();
+    }
+
+    [TestCase("HEAD", null, "feature")]
+    [TestCase("HEAD", "feature", "HEAD^1")]
+    [TestCase("HEAD", null, "HEAD")]
+    [TestCase("feature", null, "HEAD^1")]
+    [TestCase("feature", "HEAD^1", "HEAD")]
+    [TestCase("HEAD", "HEAD", "feature")]
+    public void IncrementSearchMatchesVisibleRevisionRange(string head, string? source, string tag)
+    {
+        using var repository = CreateMergedRepository();
+        repository.Run("commit-graph", "write", "--reachable");
+        using var managed = OpenManaged(repository);
+        var search = (IReachableCommitSearch)managed.Commits;
+        var tip = managed.Session.GetCommit(repository.ResolveId(head));
+        var start = source is null ? null : managed.Session.GetCommit(repository.ResolveId(source));
+        var actual = search.TryGetIncrementCommits(tip, start, new HashSet<string> { repository.RevParse(tag) });
+
+        // An unreachable tag must not remove shared ancestors. A base always does.
+        var args = new List<string> { "rev-list", head };
+        if (head == "HEAD")
+        {
+            args.Add("^" + tag);
+        }
+
+        if (source is not null)
+        {
+            args.Add("^" + source);
+        }
+
+        var expected = repository.Run([.. args]).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        actual.ShouldNotBeNull().Select(commit => commit.Sha).Order().ShouldBe(expected.Order());
+    }
+
+    [Test]
+    public void CorruptCommitGraphIsIgnored()
+    {
+        using var repository = CreateLinearRepository();
+        repository.Run("commit-graph", "write", "--reachable");
+        var path = Path.Combine(repository.ObjectsDirectory, "info", "commit-graph");
+        File.SetAttributes(path, FileAttributes.Normal);
+        var data = File.ReadAllBytes(path);
+        data[^1] ^= 0xff;
+        File.WriteAllBytes(path, data);
+
+        GitCommitGraphIndex.TryOpen(repository.GitDirectory).ShouldBeNull();
     }
 
     private static global::LibGit2Sharp.CommitSortStrategies ToLibGit2Sort(GitRevisionSortStrategies sort)

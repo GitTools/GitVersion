@@ -148,16 +148,36 @@ internal class RepositoryStore(ILogger<RepositoryStore> logger, IGitRepository r
 
     private static HashSet<BranchCommit> CollectIgnoredMergeCommitBranches(IBranch branch, HashSet<BranchCommit> commitBranches)
     {
-        var ignore = new HashSet<BranchCommit>();
-        foreach (var commitBranch in commitBranches)
+        // Removal always keeps the first candidate. Only the others need protection.
+        if (commitBranches.Count < 2)
         {
-            foreach (var commit in branch.Commits.Where(element => element.When > commitBranch.Commit.When))
+            return [];
+        }
+
+        var candidates = commitBranches.Skip(1).ToLookup(item => item.Commit);
+        var ignore = new HashSet<BranchCommit>();
+        foreach (var commit in branch.Commits)
+        {
+            var parents = commit.Parents;
+            if (parents.Count < 2)
             {
-                var parents = commit.Parents.ToArray();
-                if (parents.Length > 1 && parents.Any(element => element.Equals(commitBranch.Commit)))
+                continue;
+            }
+
+            foreach (var parent in parents)
+            {
+                foreach (var candidate in candidates[parent])
                 {
-                    ignore.Add(commitBranch);
+                    if (commit.When > candidate.Commit.When)
+                    {
+                        ignore.Add(candidate);
+                    }
                 }
+            }
+
+            if (ignore.Count == commitBranches.Count - 1)
+            {
+                break;
             }
         }
 
@@ -277,6 +297,19 @@ internal class RepositoryStore(ILogger<RepositoryStore> logger, IGitRepository r
     }
 
     /// <inheritdoc />
+    public IReadOnlyList<ICommit> GetIncrementCommits(
+        ICommit? baseVersionSource, ICommit currentCommit, IIgnoreConfiguration ignore, IReadOnlySet<string> excludedShas)
+    {
+        if (ignore.IsEmpty && excludedShas.Count > 0 && this.commitLogProjection?.HeadSha != currentCommit.Sha
+            && this.repository.Commits is IReachableCommitSearch search
+            && search.TryGetIncrementCommits(currentCommit, baseVersionSource, excludedShas) is { } commits)
+        {
+            return commits;
+        }
+
+        return GetCommitLog(baseVersionSource, currentCommit, ignore, excludedShas);
+    }
+
     public IReadOnlyList<ICommit> GetCommitLog(
         ICommit? baseVersionSource, ICommit currentCommit, IIgnoreConfiguration ignore, IReadOnlySet<string> excludedShas)
     {

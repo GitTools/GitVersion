@@ -260,6 +260,28 @@ explicit `v7` and `managed` remain accepted until then.
 ### Phase F (optional) — performance accelerators · ~2–3 weeks
 Commit-graph reader (generation numbers for topo sort and merge-base), benchmark-driven pack cache tuning.
 
+The managed reader shares parent IDs and timestamps from a single-file SHA-1
+commit-graph across revision walks. Each walk keeps its own ordering and flags.
+A time-ordered query can yield the tip immediately if its timestamp is the
+latest in the graph. Messages, trees and dates with their original offsets
+still come from commit objects.
+
+Branch tag lookup reuses cached commit IDs when available. Otherwise it
+checks reachability down to the lowest generation of the candidate tags,
+stopping earlier if all are found. Tied tag dates and configured ignore rules
+retain the original ordered walk.
+
+Increment scans process children before parents using generation numbers.
+The base and reachable version tags hide their ancestors. The scan stops
+when no visible commits remain. Queries exceeding 1,024 entries, ignore
+rules and unavailable graph data use the shared history projection.
+Reset messages still trigger a replay in revision order.
+
+Merge-base searches also use v1 generation numbers and check the tips and
+result against the object store. Multiple candidates use the original walk.
+Shallow clones, missing or unsupported graphs and unindexed entries fall back
+to object data. Set `core.commitGraph=false` to disable graph use.
+
 ## 6. Risks and mitigations
 
 | Risk | Mitigation |

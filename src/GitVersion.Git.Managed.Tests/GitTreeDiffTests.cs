@@ -135,8 +135,9 @@ public class GitTreeDiffTests
         options.Include.Add(repository.ResolveId("HEAD"));
 
 
-        foreach (var commit in walker.Walk(options))
+        foreach (var id in walker.Walk(options))
         {
+            var commit = walker.TryLoadCommit(id).ShouldNotBeNull();
             var parentTree = commit.Parents.Count > 0
                 ? store.GetCommit(commit.Parents[0]).Tree
                 : (GitObjectId?)null;

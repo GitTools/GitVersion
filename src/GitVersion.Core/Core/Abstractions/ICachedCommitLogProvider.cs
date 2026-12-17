@@ -4,7 +4,7 @@ using GitVersion.Git;
 namespace GitVersion;
 
 /// <summary>
-/// Produces commit logs from a single cached revision walk instead of one walk per query.
+/// Provides increment ranges using graph reachability or a shared revision walk.
 /// </summary>
 /// <remarks>
 /// This is deliberately kept out of the public <see cref="IRepositoryStore"/>: it trades guarantees which that
@@ -22,16 +22,9 @@ internal interface ICachedCommitLogProvider
     /// whereas the one of <paramref name="baseVersionSource"/> passes through them.
     /// </summary>
     /// <remarks>
-    /// The result is derived from a single cached revision walk rather than from one walk per call. It holds the
-    /// same commits as <see cref="IRepositoryStore.GetCommitLog"/> returns, but commits which share a committer
-    /// timestamp may come out in a different order, because a revision walk breaks such ties through the shape of
-    /// its priority queue, which changes when commits are hidden.
-    /// <para>
-    /// Results are cached per <paramref name="excludedShas"/> instance. The set therefore must not be modified
-    /// after it has been passed in, and it must be one whose equality is by reference — which every caller in
-    /// this assembly satisfies by passing a <see cref="HashSet{T}"/>.
-    /// </para>
+    /// The order may differ from a revision walk. Replay in walk order for order-sensitive resets.
+    /// The fallback caches masks by set identity, so callers must leave the set unchanged.
     /// </remarks>
-    IReadOnlyList<ICommit> GetCommitLog(
+    IReadOnlyList<ICommit> GetIncrementCommits(
         ICommit? baseVersionSource, ICommit currentCommit, IIgnoreConfiguration ignore, IReadOnlySet<string> excludedShas);
 }
