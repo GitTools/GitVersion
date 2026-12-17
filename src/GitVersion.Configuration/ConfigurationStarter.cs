@@ -2,7 +2,7 @@ namespace GitVersion.Configuration;
 
 internal static class ConfigurationStarter
 {
-    internal sealed record Preset(string Description, Func<Action<GitVersionConfiguration>, GitVersionConfiguration> Build);
+    internal sealed record Preset(string Description, Func<Action<GitVersionConfiguration>, GitVersionConfiguration> Create);
 
     internal static readonly IReadOnlyDictionary<string, Preset> Presets = new Dictionary<string, Preset>
     {
@@ -25,7 +25,7 @@ internal static class ConfigurationStarter
 
         // Each preview gets a new builder. Neither a rejected edit nor derived
         // source branches can leak into the next preview.
-        return preset.Build(configuration =>
+        return preset.Create(configuration =>
         {
             configuration.Workflow = workflow;
             foreach (var edit in changes)
