@@ -63,8 +63,8 @@ internal sealed class ConfigurationWizard
             string name => name,
             _ => "GitFlow/v1 (default)"
         };
-        var header = document.TryGetValue("workflow", out var workflow)
-            ? ConfigurationSerializer.SerializeOverrides([new WizardOverride(["workflow"], workflow)])
+        var header = document.TryGetValue("workflow", out var explicitWorkflow)
+            ? ConfigurationSerializer.SerializeOverrides([new WizardOverride(["workflow"], explicitWorkflow)])
             : null;
         this.inherited = (GitVersionConfiguration)resolver.Resolve(header);
         LoadOverrides(document, []);
@@ -140,14 +140,7 @@ internal sealed class ConfigurationWizard
             {
                 try
                 {
-                    if (this.editing)
-                    {
-                        var yaml = ConfigurationSerializer.SerializeOverrides(this.changes);
-                        this.resolver.Resolve(yaml);
-                        return yaml;
-                    }
-                    return this.changes.Count == 0 ? this.starter
-                        : ConfigurationStarter.Generate(this.workflow, this.resolver, this.changes);
+                    return GenerateCandidate();
                 }
                 catch (Exception ex) when (ex is GitVersionException or YamlException or ArgumentException or FormatException or InvalidOperationException)
                 {
@@ -159,6 +152,19 @@ internal sealed class ConfigurationWizard
             var path = choice.Split('.');
             EditField(WizardField.At(path), path);
         }
+    }
+
+    private string GenerateCandidate()
+    {
+        if (this.editing)
+        {
+            var yaml = ConfigurationSerializer.SerializeOverrides(this.changes);
+            this.resolver.Resolve(yaml);
+            return yaml;
+        }
+
+        return this.changes.Count == 0 ? this.starter
+            : ConfigurationStarter.Generate(this.workflow, this.resolver, this.changes);
     }
 
     private void EditField(WizardField field, string[] path)
