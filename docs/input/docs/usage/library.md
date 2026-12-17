@@ -131,6 +131,10 @@ catch (FileNotFoundException error)
 {
     Console.Error.WriteLine($"Missing file: {error.FileName}");
 }
+catch (SharpYaml.YamlException error)
+{
+    Console.Error.WriteLine($"Invalid YAML: {error.Message}");
+}
 catch (GitVersionException error)
 {
     Console.Error.WriteLine(error.Message);
@@ -139,8 +143,11 @@ catch (GitVersionException error)
 return 1;
 ```
 
-`GitVersionException` covers errors such as invalid configuration and unreadable
-Git objects. A missing working directory raises `DirectoryNotFoundException`.
+Malformed YAML can raise `SharpYaml.YamlException` before GitVersion validates
+the configuration. Valid YAML with unsupported settings can raise
+`GitVersionException`, as can unreadable Git objects.
+
+A missing working directory raises `DirectoryNotFoundException`.
 A directory outside a working tree or an unsupported repository selector raises
 `ArgumentException`. A shallow checkout raises `InvalidOperationException` by
 default. Fetch the full history before retrying if you need an accurate version.
