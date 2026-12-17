@@ -190,6 +190,11 @@ internal sealed class ConfigurationWizardExecutor(
             {
                 writer.Write(yaml);
             }
+            // Creation applies the process umask, which can strip existing group access.
+            if (!OperatingSystem.IsWindows() && options.UnixCreateMode is { } mode)
+            {
+                fileSystem.File.SetUnixFileMode(temporary, mode);
+            }
             if (original is not null && (!fileSystem.File.Exists(path) || fileSystem.File.ReadAllText(path) != original))
             {
                 throw new WarningException("The configuration changed during editing. Reopen it before saving.");

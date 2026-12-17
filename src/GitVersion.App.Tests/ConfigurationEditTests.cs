@@ -116,8 +116,9 @@ public class ConfigurationEditTests
         child.GetFiles().ShouldBeEmpty();
     }
 
-    [Test]
-    public void SavesThroughSymlinkWithoutMakingPrivateFilePublic()
+    [TestCase(UnixFileMode.UserRead | UnixFileMode.UserWrite)]
+    [TestCase(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite)]
+    public void SavesThroughSymlinkPreservingUnixPermissions(UnixFileMode mode)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -127,7 +128,6 @@ public class ConfigurationEditTests
 
         var file = Path.Combine(this.directory.FullName, "private.yml");
         File.WriteAllText(file, "workflow: GitFlow/v1");
-        const UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         File.SetUnixFileMode(file, mode);
         var link = Path.Combine(this.directory.FullName, "GitVersion.yml");
         File.CreateSymbolicLink(link, file);
