@@ -14,6 +14,8 @@ public class CliSchemaTests
 {
     [TestCase("--cli-schema")]
     [TestCase("--cli-schema --config")]
+    [TestCase("calculate --cli-schema")]
+    [TestCase("output --cli-schema")]
     [TestCase("config --cli-schema")]
     [TestCase("config migrate --cli-schema")]
     [TestCase("config validate --cli-schema")]
@@ -151,6 +153,9 @@ public class CliSchemaTests
             var formats = CliSchemaExporterTests.FindOption(command, "--output").GetProperty("arguments")[0];
             formats.GetProperty("acceptedValues").EnumerateArray().Select(value => value.GetString()).ShouldBe(Enum.GetNames<OutputType>());
             formats.GetProperty("arity").TryGetProperty("maximum", out _).ShouldBeFalse();
+            var commands = command.GetProperty("commands").EnumerateArray().ToDictionary(item => item.GetProperty("name").GetString()!);
+            CliSchemaExporterTests.FindOption(commands["output"], "--input");
+            CliSchemaExporterTests.FindOption(commands["calculate"], "--no-cache");
             var migrationCommand = command.GetProperty("commands")[0].GetProperty("commands")[0];
             migrationCommand.GetProperty("name").GetString().ShouldBe("migrate");
             var validationCommand = command.GetProperty("commands")[0].GetProperty("commands").EnumerateArray()

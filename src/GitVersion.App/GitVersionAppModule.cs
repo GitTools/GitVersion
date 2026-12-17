@@ -18,6 +18,8 @@ internal class GitVersionAppModule(string[]? args = null) : IGitVersionModule
         services.AddSingleton<ConfigurationQueryExecutor>();
         services.AddSingleton<ConfigurationValidationExecutor>();
         services.AddSingleton<GitVersionToolRunner>();
+        services.AddSingleton<SnapshotOutputExecutor>();
+        services.AddSingleton(sp => new Lazy<SnapshotOutputExecutor>(sp.GetRequiredService<SnapshotOutputExecutor>));
         services.AddSingleton<IConfigurationMigrationExecutor, ConfigurationMigrationExecutor>();
         services.AddSingleton<GitVersionApp>();
         services.AddSingleton(sp => TelemetryInvocationFactory.Create(sp.GetRequiredService<Arguments>()));

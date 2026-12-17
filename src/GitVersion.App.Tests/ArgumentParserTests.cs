@@ -32,6 +32,45 @@ public class ArgumentParserTests : TestBase
     public void TearDown() =>
         System.Environment.SetEnvironmentVariable(ConfigurationVersionSelector.EnvironmentVariableName, this.originalConfigurationVersion);
 
+    [TestCase("calculate --show-variable Major")]
+    [TestCase("--format {Major} calculate")]
+    [TestCase("--output file calculate")]
+    [TestCase("--show-config calculate")]
+    [TestCase("--update-wix-version-file calculate")]
+    [TestCase("calculate --update-project-files")]
+    [TestCase("output --no-fetch")]
+    [TestCase("output --override-config")]
+    [TestCase("--no-cache output")]
+    [TestCase("--diagnose output")]
+    [TestCase("--username alice output")]
+    [TestCase("--url repo output")]
+    [TestCase("output --show-variable Major --format {Minor}")]
+    [TestCase("output --update-project-files --ensure-assembly-info")]
+    [TestCase("output --override-config workflow=GitFlow/v1")]
+    [TestCase("output . --target-path .")]
+    [TestCase(". calculate .")]
+    public void CommandsRejectUnsupportedOptionsAndConflictingPaths(string args) =>
+        Should.Throw<WarningException>(() => this.argumentParser.ParseArguments(args));
+
+    [TestCase("./output")]
+    [TestCase("./calculate")]
+    public void ExplicitDirectoryNamesRemainCombined(string path)
+    {
+        var result = this.argumentParser.ParseArguments(path);
+        result.Mode.ShouldBe(ExecutionMode.Combined);
+        result.TargetPath.ShouldBe(path);
+    }
+
+    [TestCase("--no-cache calculate")]
+    [TestCase("calculate --no-cache")]
+    public void CalculationAcceptsRootAndLocalOptions(string args)
+    {
+        var result = this.argumentParser.ParseArguments(args);
+        result.Mode.ShouldBe(ExecutionMode.Calculate);
+        result.NoCache.ShouldBeTrue();
+        result.Output.ShouldBe([OutputType.Json]);
+    }
+
     [Test]
     public void ConfigValidateDefersInvalidTargetPathToItsExecutor()
     {

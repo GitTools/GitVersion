@@ -4,6 +4,8 @@ namespace GitVersion;
 
 internal class Arguments
 {
+    internal ExecutionMode Mode;
+    internal string? InputFile;
     public AuthenticationInfo Authentication = new();
 
     public string? ConfigurationFile;
@@ -55,6 +57,8 @@ internal class Arguments
     {
         var gitVersionOptions = new GitVersionOptions
         {
+            Mode = this.Mode,
+            InputFile = this.InputFile,
             AssemblySettingsInfo =
             {
                 UpdateProjectFiles = this.UpdateProjectFiles,
@@ -125,7 +129,7 @@ internal class Arguments
             OutputFile = this.OutputFile
         };
 
-        var workingDirectory = this.ValidateConfiguration ? this.TargetPath : this.TargetPath?.TrimEnd('/', '\\');
+        var workingDirectory = this.ValidateConfiguration || this.Mode != ExecutionMode.Combined ? this.TargetPath : this.TargetPath?.TrimEnd('/', '\\');
         if (workingDirectory != null)
         {
             try

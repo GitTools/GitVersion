@@ -52,14 +52,14 @@ internal class GitLabCi : BuildAgentBase
 
     public override bool PreventFetch() => true; // NOSONAR: Polymorphic build-agent contract; GitLab CI prevents fetching.
 
-    public override void WriteIntegration(Action<string?> writer, GitVersionVariables variables, bool updateBuildNumber = true)
+    internal override void WriteIntegration(Action<string?> writer, Action<string?> protocol, GitVersionVariables variables, bool updateBuildNumber)
     {
         if (this.file is null)
         {
             return;
         }
 
-        base.WriteIntegration(writer, variables, updateBuildNumber);
+        base.WriteIntegration(writer, protocol, variables, updateBuildNumber);
         writer($"Outputting variables to '{this.file}' ... ");
 
         this.fileSystem.File.WriteAllLines(this.file, SetOutputVariables(variables));

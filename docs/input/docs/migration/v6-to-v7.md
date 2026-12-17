@@ -6,6 +6,14 @@ Description: Migration guidance for upgrading from GitVersion v6 to GitVersion v
 
 This document summarizes the relevant breaking changes when migrating from GitVersion v6 to v7.
 
+## Split a build across jobs
+
+The combined root invocation remains available. From v7.1, save the full result
+with `gitversion calculate > version.json` and use
+`gitversion output --input version.json --show-variable FullSemVer` in a later
+job without a Git checkout. Regenerate snapshots with the current CLI before
+switching from older or partial JSON. Migrate v6 configuration before calculation.
+
 ## Validate candidate configuration
 
 The established v7 POSIX CLI supports repository-independent validation:

@@ -21,7 +21,7 @@ internal sealed class GitVersionToolRunner(
     private readonly IGitRepository gitRepository = gitRepository.NotNull();
     private readonly IGitRepositoryInfo repositoryInfo = repositoryInfo.NotNull();
 
-    public int Run()
+    public int Run(ExecutionMode mode)
     {
         this.gitRepository.DiscoverRepository(this.repositoryInfo.GitRootPath);
         var mutexName = this.repositoryInfo.DotGitDirectory?.Replace(FileSystemHelper.Path.DirectorySeparatorChar.ToString(), "") ?? string.Empty;
@@ -35,6 +35,13 @@ internal sealed class GitVersionToolRunner(
             }
 
             var variables = this.gitVersionCalculateTool.CalculateVersionVariables();
+
+            if (mode == ExecutionMode.Calculate)
+            {
+                // The parser fixes the output selection to JSON for this command.
+                this.gitVersionOutputTool.OutputVariables(variables, false);
+                return 0;
+            }
 
             this.gitVersionOutputTool.OutputVariables(variables, this.configuration.Value.UpdateBuildNumber);
             this.gitVersionOutputTool.UpdateAssemblyInfo(variables);

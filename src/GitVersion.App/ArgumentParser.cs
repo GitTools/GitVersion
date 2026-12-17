@@ -100,9 +100,16 @@ internal class ArgumentParser(
             return MapQueryValues(parseResult, options, rootCommand);
         }
 
-        var arguments = new Arguments();
-        AddAuthentication(arguments);
+        var arguments = MapExecutionMode(parseResult, options, rootCommand);
+        if (arguments.Mode != ExecutionMode.Output)
+        {
+            AddAuthentication(arguments);
+        }
         MapParsedValues(arguments, parseResult, options);
+        if (arguments.Mode == ExecutionMode.Output)
+        {
+            ValidateSnapshotOptions(arguments);
+        }
         ValidateConfigurationFile(arguments);
 
         return arguments;
@@ -111,6 +118,57 @@ internal class ArgumentParser(
         {
             var option = rootCommand.Options.SingleOfType<T>();
             return parseResult.GetResult(option) is { Implicit: false };
+        }
+    }
+
+    private Arguments MapExecutionMode(ParseResult parseResult, CommandOptions options, RootCommand rootCommand)
+    {
+        var command = parseResult.CommandResult.Command;
+        var arguments = new Arguments();
+        if (command != options.Calculate && command != options.OutputCommand)
+        {
+            return arguments;
+        }
+
+        var unsupported = rootCommand.Options.Except(command.Options)
+            .FirstOrDefault(option => !option.Recursive && parseResult.GetResult(option) is { Implicit: false });
+        if (unsupported != null)
+        {
+            throw new WarningException($"Option '{unsupported.Name}' cannot be used with '{command.Name}'.");
+        }
+
+        arguments.Mode = command == options.Calculate ? ExecutionMode.Calculate : ExecutionMode.Output;
+        arguments.InputFile = parseResult.GetValue(options.Input);
+        var paths = new[] { parseResult.GetValue(options.Path), parseResult.GetValue(options.StagePath), parseResult.GetValue(options.TargetPath) };
+        if (paths.Count(path => path != null) > 1)
+        {
+            throw new WarningException("Specify only one directory, either a positional path or --target-path.");
+        }
+        arguments.TargetPath = paths.FirstOrDefault(path => path != null) ?? SysEnv.CurrentDirectory;
+        if (!this.fileSystem.Directory.Exists(arguments.TargetPath))
+        {
+            throw new WarningException($"The working directory '{arguments.TargetPath}' does not exist.");
+        }
+        return arguments;
+    }
+
+    private void ValidateSnapshotOptions(Arguments arguments)
+    {
+        if (arguments.Output.Any(type => !Enum.IsDefined(type)))
+        {
+            throw new WarningException("Unknown output type.");
+        }
+        if (arguments.ShowVariable != null && arguments.Format != null)
+        {
+            throw new WarningException("Cannot specify both --show-variable and --format.");
+        }
+        if (arguments.ConfigurationFile is { } file)
+        {
+            if (string.IsNullOrWhiteSpace(file))
+            {
+                throw new WarningException("Specify an existing file with --config.");
+            }
+            arguments.ConfigurationFile = this.fileSystem.Path.GetFullPath(file);
         }
     }
 
@@ -160,7 +218,7 @@ internal class ArgumentParser(
             throw new WarningException($"Could not parse command line parameter '{parseResult.UnmatchedTokens[0]}'.");
         }
 
-        var positionalCheck = parseResult.GetValue(options.Path);
+        var positionalCheck = parseResult.GetValue(options.StagePath) ?? parseResult.GetValue(options.Path);
         if (positionalCheck?.StartsWith('-') == true)
         {
             throw new WarningException($"Could not parse command line parameter '{positionalCheck}'.");
@@ -301,8 +359,18 @@ internal class ArgumentParser(
             arguments.ConfigurationFile = config;
         }
 
+        if (arguments.Mode == ExecutionMode.Output && parseResult.GetResult(options.OverrideConfig) is { Implicit: false, Tokens.Count: 0 })
+        {
+            throw new WarningException("Specify --override-config output.update-build-number=true or false.");
+        }
+
         if (parseResult.GetValue(options.OverrideConfig) is { Length: > 0 } overrideConfigs)
         {
+            if (arguments.Mode == ExecutionMode.Output && overrideConfigs.Any(value =>
+                    !value.StartsWith("output.update-build-number=", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new WarningException("Only output.update-build-number can be overridden with 'output'.");
+            }
             ParseOverrideConfig(arguments, overrideConfigs);
         }
     }
@@ -447,11 +515,19 @@ internal class ArgumentParser(
         }
 
         arguments.TargetPath ??= parseResult.GetValue(options.Path) ?? SysEnv.CurrentDirectory;
-        arguments.TargetPath = arguments.TargetPath.TrimEnd('/', '\\');
+        if (arguments.Mode == ExecutionMode.Combined)
+        {
+            arguments.TargetPath = arguments.TargetPath.TrimEnd('/', '\\');
+        }
 
         if (!arguments.EnsureAssemblyInfo)
         {
-            arguments.UpdateAssemblyInfoFileName = ResolveFiles(arguments.TargetPath, arguments.UpdateAssemblyInfoFileName).ToHashSet();
+            var files = ResolveFiles(arguments.TargetPath, arguments.UpdateAssemblyInfoFileName).ToHashSet();
+            if (arguments.Mode == ExecutionMode.Output && arguments.UpdateAssemblyInfoFileName.Count > 0 && files.Count == 0)
+            {
+                throw new WarningException("No files matched the supplied update patterns.");
+            }
+            arguments.UpdateAssemblyInfoFileName = files;
         }
     }
 
@@ -676,6 +752,25 @@ internal class ArgumentParser(
         };
         rootCommand.Subcommands.Add(configCommand);
 
+        var stagePath = new Argument<string?>("path") { Arity = ArgumentArity.ZeroOrOne, Description = "Target directory." };
+        var input = new Option<string?>("--input") { Description = "Variables JSON file, or '-' for standard input." };
+        var calculate = new Command("calculate", "Write the complete calculated variables as JSON.")
+        {
+            stagePath, config, overrideConfig, targetPath, verbosity, logFile, diagnose,
+            noFetch, noCache, noNormalize, allowShallow, url, branch, username, password,
+            commit, dynamicRepoLocation, noPartialClone
+        };
+        var outputCommand = new Command("output", "Apply output options to variables JSON from a file or stdin.")
+        {
+            stagePath, input, config, overrideConfig, targetPath, verbosity,
+            output, outputFile, showVariable, format, updateAssemblyInfo, updateProjectFiles,
+            ensureAssemblyInfo, updateWixVersionFile
+        };
+        calculate.SetAction(_ => { });
+        outputCommand.SetAction(_ => { });
+        rootCommand.Subcommands.Add(calculate);
+        rootCommand.Subcommands.Add(outputCommand);
+
         // System.CommandLine requires an action on the root command so normal version calculation
         // remains a valid invocation while subcommands provide their own parsing paths.
         rootCommand.SetAction(_ => { });
@@ -688,7 +783,8 @@ internal class ArgumentParser(
         }
 
         return (rootCommand, new CommandOptions(
-            Path: path, Diagnose: diagnose, LogFile: logFile,
+            Path: path, StagePath: stagePath, Calculate: calculate, OutputCommand: outputCommand, Input: input,
+            Diagnose: diagnose, LogFile: logFile,
             Output: output, OutputFile: outputFile, ShowVariable: showVariable, Format: format,
             Config: config, ShowConfig: showConfig, OverrideConfig: overrideConfig, TargetPath: targetPath,
             NoFetch: noFetch, NoCache: noCache, NoNormalize: noNormalize, AllowShallow: allowShallow,
@@ -804,6 +900,10 @@ internal class ArgumentParser(
 
     private sealed record CommandOptions(
         Argument<string?> Path,
+        Argument<string?> StagePath,
+        Command Calculate,
+        Command OutputCommand,
+        Option<string?> Input,
         Option<bool> Diagnose,
         Option<string?> LogFile,
         Option<OutputType[]> Output,

@@ -28,9 +28,21 @@ internal sealed class OutputGenerator(
     {
         var gitVersionOptions = this.options.Value;
 
+        var snapshot = gitVersionOptions.Mode == ExecutionMode.Output;
+        var formatted = snapshot && gitVersionOptions.Format != null
+            ? gitVersionOptions.Format.FormatWith(variables, environment)
+            : null;
+
         if (gitVersionOptions.Output.Contains(OutputType.BuildServer))
         {
-            this.buildAgent.WriteIntegration(this.console.WriteLine, variables, context.UpdateBuildNumber ?? true);
+            if (snapshot && this.buildAgent is BuildAgentBase agent)
+            {
+                agent.WriteIntegration(Console.Error.WriteLine, WriteProtocol, variables, context.UpdateBuildNumber ?? true);
+            }
+            else
+            {
+                this.buildAgent.WriteIntegration(this.console.WriteLine, variables, context.UpdateBuildNumber ?? true);
+            }
         }
 
         if (gitVersionOptions.Output.Contains(OutputType.DotEnv))
@@ -48,7 +60,15 @@ internal sealed class OutputGenerator(
 
         if (gitVersionOptions.Output.Contains(OutputType.Json))
         {
-            WriteJsonToConsole(json, variables, gitVersionOptions);
+            WriteJsonToConsole(json, variables, gitVersionOptions, formatted);
+        }
+    }
+
+    private void WriteProtocol(string? line)
+    {
+        if (!string.IsNullOrEmpty(line))
+        {
+            this.console.WriteLine(line);
         }
     }
 
@@ -84,7 +104,7 @@ internal sealed class OutputGenerator(
         });
     }
 
-    private void WriteJsonToConsole(string json, GitVersionVariables variables, GitVersionOptions gitVersionOptions)
+    private void WriteJsonToConsole(string json, GitVersionVariables variables, GitVersionOptions gitVersionOptions, string? formatted)
     {
         if (gitVersionOptions.ShowVariable is null && gitVersionOptions.Format is null)
         {
@@ -110,7 +130,7 @@ internal sealed class OutputGenerator(
 
         if (gitVersionOptions.Format is not null)
         {
-            var formatted = gitVersionOptions.Format.FormatWith(variables, environment);
+            formatted ??= gitVersionOptions.Format.FormatWith(variables, environment);
             this.console.WriteLine(formatted);
         }
     }

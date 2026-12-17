@@ -6,6 +6,56 @@ namespace GitVersion.OutputVariables;
 
 internal class VersionVariableSerializer(IFileSystem fileSystem) : IVersionVariableSerializer
 {
+    internal static GitVersionVariables FromSnapshot(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new JsonException("Expected a complete variables JSON object from 'gitversion calculate'.");
+        }
+
+        var properties = VersionVariablesJsonContext.Custom.VersionVariablesJsonModel.Properties;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var field in root.EnumerateObject())
+        {
+            var property = properties.FirstOrDefault(p => p.Name == field.Name);
+            if (property == null || !seen.Add(field.Name) || !IsValid(field, property.PropertyType))
+            {
+                throw new JsonException($"Invalid, unknown or duplicate version variable '{field.Name}'.");
+            }
+        }
+
+        foreach (var property in properties)
+        {
+            if (!seen.Contains(property.Name) && property.Name is not ("SemVerSourceSemVer" or "SemVerSourceSha" or "SemVerSourceIncrement" or "CommitCountSourceSha" or "CommitCountSourceDistance"))
+            {
+                throw new JsonException($"Missing version variable '{property.Name}'. Use the complete JSON from 'gitversion calculate'.");
+            }
+        }
+
+        var variables = FromJson(json);
+        if (root.TryGetProperty("CommitCountSourceDistance", out var distance) && distance.ToString() != variables.VersionSourceDistance
+            || root.TryGetProperty("CommitCountSourceSha", out var sha) && sha.GetString() != variables.CommitCountSourceSha)
+        {
+            throw new JsonException("Commit count source fields disagree with their version source aliases.");
+        }
+        return variables;
+    }
+
+    private static bool IsValid(JsonProperty field, Type type)
+    {
+        var value = field.Value;
+        if (value.ValueKind == JsonValueKind.Null)
+        {
+            return field.Name is "BuildMetaData" or "PreReleaseNumber" or "VersionSourceDistance" or "UncommittedChanges"
+                or "CommitCountSourceDistance" or "CommitCountSourceSha" or "SemVerSourceSemVer" or "SemVerSourceSha" or "SemVerSourceIncrement";
+        }
+        return type == typeof(string)
+            ? value.ValueKind == JsonValueKind.String
+            : value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _);
+    }
+
     public static GitVersionVariables FromJson(string json)
     {
         var variablePairs = JsonSerializer.Deserialize(json, VersionVariablesJsonContext.Custom.DictionaryStringString);

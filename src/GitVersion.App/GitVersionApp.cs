@@ -12,6 +12,7 @@ internal class GitVersionApp(
     Lazy<IGitVersionExecutor> gitVersionExecutor,
     IConfigurationMigrationExecutor configurationMigrationExecutor,
     ConfigurationValidationExecutor configurationValidationExecutor,
+    Lazy<SnapshotOutputExecutor> snapshotOutput,
     FeatureSelections selections,
     ILogger<GitVersionApp> logger,
     ITelemetryReporter telemetry,
@@ -40,6 +41,11 @@ internal class GitVersionApp(
             selections.Log(logger);
             if (gitVersionOptions.IsHelp || gitVersionOptions.IsVersion)
             {
+                return 0;
+            }
+            else if (gitVersionOptions.Mode == ExecutionMode.Output)
+            {
+                snapshotOutput.Value.Execute(gitVersionOptions);
                 return 0;
             }
             else if (gitVersionOptions.ConfigurationMigrationInfo.IsMigration)

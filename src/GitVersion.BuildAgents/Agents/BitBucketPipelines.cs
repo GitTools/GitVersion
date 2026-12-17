@@ -28,14 +28,14 @@ internal class BitBucketPipelines : BuildAgentBase
 
     public override string[] SetOutputVariables(string name, string? value) => [$"GITVERSION_{name.ToUpperInvariant()}={value}"];
 
-    public override void WriteIntegration(Action<string?> writer, GitVersionVariables variables, bool updateBuildNumber = true)
+    internal override void WriteIntegration(Action<string?> writer, Action<string?> protocol, GitVersionVariables variables, bool updateBuildNumber)
     {
         if (this.propertyFile is null || this.ps1File is null)
         {
             return;
         }
 
-        base.WriteIntegration(writer, variables, updateBuildNumber);
+        base.WriteIntegration(writer, protocol, variables, updateBuildNumber);
         writer($"Outputting variables to '{this.propertyFile}' for Bash,");
         writer($"and to '{this.ps1File}' for Powershell ... ");
         writer("To import the file into your build environment, add the following line to your build step:");

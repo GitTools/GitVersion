@@ -5,6 +5,38 @@ Description: Read version variables in scripts and pass them to builds.
 ---
 By default GitVersion writes a JSON object containing its [version variables][version-variables].
 
+## Calculate once and reuse the result
+
+```shell
+gitversion calculate --config GitVersion.yml > version.json
+gitversion output --input version.json --show-variable FullSemVer
+gitversion output --input version.json --output buildserver
+gitversion calculate | gitversion output --update-project-files 'src/**/*.csproj'
+gitversion calculate | gitversion output --output dotenv
+```
+
+`calculate` uses normal repository preparation and caching. It writes one complete
+variables object and a newline. It skips build-agent output, build-number changes
+and AssemblyInfo, project and WiX updates.
+`output` works outside Git. Supply the complete JSON from this CLI via redirected
+stdin or `--input -`. An explicit filename takes precedence over stdin.
+Use trusted snapshots for build commands and file updates. Dotenv writes text
+with the `GitVersion_` prefix and leaves the parent shell unchanged.
+
+For `output`, relative input, configuration and output filenames use the invocation
+directory. Update discovery and quoted globs use the target directory. JSON is the
+default output. With `--output file`, the default filename is `GitVersion.json`.
+
+Build-server output resolves `update-build-number` from the preset, then the
+configuration file, then `--override-config output.update-build-number=false`
+(or `true`). Use `--config` to select an existing file explicitly. Otherwise,
+only the target directory is checked for `GitVersion.yml`, `GitVersion.yaml`,
+`.GitVersion.yml` or `.GitVersion.yaml`. Multiple matches are an error.
+Other outputs skip configuration unless requested. Configuration cannot change
+assembly, informational or custom version values already in the snapshot.
+Run `calculate` again to change them. Invalid input or configuration stops output
+before writes. A later write failure can leave earlier writes in place.
+
 ## JSON and a single variable
 
 ```shell

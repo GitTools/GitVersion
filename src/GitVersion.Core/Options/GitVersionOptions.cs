@@ -2,9 +2,13 @@ using GitVersion.Git;
 
 namespace GitVersion;
 
+internal enum ExecutionMode { Combined, Calculate, Output }
+
 /// <summary>Top-level options object that aggregates all settings used to configure a GitVersion execution.</summary>
 public class GitVersionOptions
 {
+    internal ExecutionMode Mode { get; init; }
+    internal string? InputFile { get; init; }
     internal bool IsCliSchema { get; init; }
 
     /// <summary>Gets or sets the working directory from which GitVersion should operate.</summary>
