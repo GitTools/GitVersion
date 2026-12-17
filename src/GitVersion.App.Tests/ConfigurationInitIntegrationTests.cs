@@ -95,7 +95,7 @@ public class ConfigurationInitIntegrationTests
     private static void AssertWizardDestinations(DirectoryInfo target, string rootFile, bool configured)
     {
         using var host = CliHost.CreateCliHostBuilder(["config", "init"]).Build();
-        var executor = host.Services.GetRequiredService<ConfigurationInitExecutor>();
+        var executor = host.Services.GetRequiredService<ConfigurationWizardExecutor>();
         var messages = new List<string>();
         string[] destinations = [];
         var prompts = new WizardPrompts((_, choices) =>
@@ -121,7 +121,7 @@ public class ConfigurationInitIntegrationTests
         var child = this.directory.CreateSubdirectory("child");
         var rootFile = Path.Combine(this.directory.FullName, "GitVersion.yml");
         using var host = CliHost.CreateCliHostBuilder(["config", "init"]).Build();
-        var executor = host.Services.GetRequiredService<ConfigurationInitExecutor>();
+        var executor = host.Services.GetRequiredService<ConfigurationWizardExecutor>();
         var prompts = new WizardPrompts((_, choices) =>
         {
             if (choices.Contains("Create"))

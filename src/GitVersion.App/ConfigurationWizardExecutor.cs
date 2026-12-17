@@ -6,18 +6,20 @@ using Spectre.Console;
 
 namespace GitVersion;
 
-internal sealed record ConfigurationInitRequest(string? Workflow, string? Output, bool Force, string Directory);
+internal abstract record ConfigurationWizardRequest(string Directory);
+internal sealed record ConfigurationInitRequest(string Directory, string? Workflow, string? Output, bool Force) : ConfigurationWizardRequest(Directory);
+internal sealed record ConfigurationEditRequest(string Directory, string? Config) : ConfigurationWizardRequest(Directory);
 
-internal sealed class ConfigurationInitExecutor(
+internal sealed class ConfigurationWizardExecutor(
     Arguments arguments,
     IFileSystem fileSystem,
     IConsole console,
     IConfigurationFileLocator locator,
     ConfigurationResolver resolver)
 {
-    internal ConfigurationInitRequest? Request => arguments.Init;
+    internal ConfigurationWizardRequest? Request => arguments.Wizard;
 
-    internal int Execute(ConfigurationInitRequest request)
+    internal int Execute(ConfigurationWizardRequest request)
     {
         var directory = Path.GetFullPath(request.Directory);
         if (!fileSystem.Directory.Exists(directory))
@@ -25,21 +27,54 @@ internal sealed class ConfigurationInitExecutor(
             throw new WarningException("The selected directory does not exist.");
         }
 
-        var output = request.Output is null ? null : Path.GetFullPath(request.Output, directory);
-        if (request.Workflow is null)
+        if (request is ConfigurationEditRequest edit)
         {
-            var terminal = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) });
-            if (Console.IsInputRedirected || Console.IsOutputRedirected || Console.IsErrorRedirected ||
-                !terminal.Profile.Capabilities.Interactive || IsContinuousIntegration())
-            {
-                throw new WarningException("A terminal is required. Try gitversion config init --workflow GitHubFlow/v1.");
-            }
-
-            return RunWizard(CreatePrompts(terminal), directory, output);
+            return RunEditor(InteractivePrompts("config edit requires an interactive terminal."), directory, edit.Config);
         }
 
-        var yaml = ConfigurationStarter.Generate(request.Workflow, resolver);
-        Write(output, yaml, request.Force);
+        var init = (ConfigurationInitRequest)request;
+        var output = init.Output is null ? null : Path.GetFullPath(init.Output, directory);
+        if (init.Workflow is null)
+        {
+            return RunWizard(InteractivePrompts("A terminal is required. Try gitversion config init --workflow GitHubFlow/v1."), directory, output);
+        }
+
+        var yaml = ConfigurationStarter.Generate(init.Workflow, resolver);
+        Write(output, yaml, init.Force);
+        return 0;
+    }
+
+    private static WizardPrompts InteractivePrompts(string error)
+    {
+        var terminal = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) });
+        if (Console.IsInputRedirected || Console.IsOutputRedirected || Console.IsErrorRedirected ||
+            !terminal.Profile.Capabilities.Interactive || IsContinuousIntegration())
+        {
+            throw new WarningException(error);
+        }
+        return CreatePrompts(terminal);
+    }
+
+    internal int RunEditor(WizardPrompts prompts, string directory, string? config)
+    {
+        var path = locator.SelectFile(fileSystem, directory, config);
+        if (path is null || !fileSystem.File.Exists(path))
+        {
+            throw new WarningException("Configuration file not found. Specify an existing file with --config or use config init.");
+        }
+
+        // Replace the target, preserving a configuration symlink itself.
+        path = fileSystem.File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
+        var original = fileSystem.File.ReadAllText(path);
+        var yaml = ConfigurationWizard.EditExisting(path, original, resolver, prompts);
+        if (yaml is null)
+        {
+            return 1;
+        }
+        if (yaml != original)
+        {
+            Save(path, yaml, true, original);
+        }
         return 0;
     }
 
@@ -138,10 +173,27 @@ internal sealed class ConfigurationInitExecutor(
             throw new WarningException($"Creating '{path}' would make configuration discovery ambiguous with '{existing}'. Use --output with a custom name such as candidate.yml.");
         }
 
+        Save(path, yaml, force);
+    }
+
+    private void Save(string path, string yaml, bool force, string? original = null)
+    {
         var temporary = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.tmp");
         try
         {
-            fileSystem.File.WriteAllText(temporary, yaml);
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (original is not null && !OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = fileSystem.File.GetUnixFileMode(path);
+            }
+            using (var writer = new StreamWriter(fileSystem.FileStream.New(temporary, options)))
+            {
+                writer.Write(yaml);
+            }
+            if (original is not null && (!fileSystem.File.Exists(path) || fileSystem.File.ReadAllText(path) != original))
+            {
+                throw new WarningException("The configuration changed during editing. Reopen it before saving.");
+            }
             fileSystem.File.Move(temporary, path, overwrite: force);
         }
         finally

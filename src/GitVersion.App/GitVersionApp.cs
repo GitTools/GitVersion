@@ -11,7 +11,7 @@ internal class GitVersionApp(
     IHostApplicationLifetime applicationLifetime,
     Lazy<IGitVersionExecutor> gitVersionExecutor,
     IConfigurationMigrationExecutor configurationMigrationExecutor,
-    ConfigurationInitExecutor configurationInitExecutor,
+    ConfigurationWizardExecutor configurationWizardExecutor,
     ConfigurationValidationExecutor configurationValidationExecutor,
     FeatureSelections selections,
     ILogger<GitVersionApp> logger,
@@ -34,9 +34,9 @@ internal class GitVersionApp(
             {
                 return 0;
             }
-            if (configurationInitExecutor.Request is { } request)
+            if (configurationWizardExecutor.Request is { } request)
             {
-                return configurationInitExecutor.Execute(request);
+                return configurationWizardExecutor.Execute(request);
             }
             if (gitVersionOptions.ConfigurationInfo.Validate)
             {

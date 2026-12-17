@@ -16,6 +16,7 @@ public class CliSchemaTests
     [TestCase("--cli-schema --config")]
     [TestCase("config --cli-schema")]
     [TestCase("config migrate --cli-schema")]
+    [TestCase("config edit --cli-schema")]
     [TestCase("config validate --cli-schema")]
     [TestCase("--help --cli-schema")]
     [TestCase("--cli-schema --help")]

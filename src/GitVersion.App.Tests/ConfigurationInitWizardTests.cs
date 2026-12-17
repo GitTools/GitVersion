@@ -59,7 +59,24 @@ public class ConfigurationInitWizardTests
         var messages = new List<string>();
         var result = Run(messages, [.. steps]);
         messages.ShouldContain(text => text.Contains("Inherited:", StringComparison.Ordinal), string.Join(".", path));
-        object? value = new ConfigurationSerializer().Deserialize<Dictionary<object, object?>>(result!.Yaml);
+        // Change an unrelated setting in the other section, then verify the
+        // original explicit value survived loading and saving the edit draft.
+        var serializer = new ConfigurationSerializer();
+        var original = serializer.Deserialize<Dictionary<object, object?>>(result!.Yaml);
+        var answers = new Queue<string>(path[0] == "calculation"
+            ? ["Guided", "output.update-build-number", "false", "Continue", "Save"]
+            : ["Guided", "calculation.tag-prefix", "Enter value", "release", "Continue", "Save"]);
+        var edited = ConfigurationWizard.EditExisting("GitVersion.yml", result.Yaml, new ConfigurationResolver(serializer),
+            new WizardPrompts((_, choices) =>
+            {
+                var answer = answers.Dequeue();
+                choices.ShouldContain(answer);
+                return answer;
+            }, _ => answers.Dequeue(), messages.Add));
+        answers.ShouldBeEmpty();
+        var document = serializer.Deserialize<Dictionary<object, object?>>(edited!);
+        ConfigurationSerializer.SerializeLegacy(document[path[0]]!).ShouldBe(ConfigurationSerializer.SerializeLegacy(original[path[0]]!));
+        object? value = document;
         foreach (var name in path)
         {
             value = ((Dictionary<object, object?>)value!)[name];

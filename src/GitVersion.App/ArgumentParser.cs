@@ -82,12 +82,12 @@ internal class ArgumentParser(
 
         if (parseResult.CommandResult.Command == options.ConfigCommand)
         {
-            throw new WarningException("The 'config' command requires a subcommand. Use 'gitversion config init', 'gitversion config get', 'gitversion config validate' or 'gitversion config migrate'.");
+            throw new WarningException("The 'config' command requires a subcommand. Use 'gitversion config init', 'gitversion config edit', 'gitversion config get', 'gitversion config validate' or 'gitversion config migrate'.");
         }
 
-        if (parseResult.CommandResult.Command == options.Init)
+        if (parseResult.CommandResult.Command == options.Init || parseResult.CommandResult.Command == options.Edit)
         {
-            return MapInitValues(parseResult, options, rootCommand);
+            return MapWizardValues(parseResult, options, rootCommand);
         }
 
         if (parseResult.CommandResult.Command == options.Validate)
@@ -119,14 +119,21 @@ internal class ArgumentParser(
         }
     }
 
-    private static Arguments MapInitValues(ParseResult parseResult, CommandOptions options, RootCommand rootCommand)
+    private static Arguments MapWizardValues(ParseResult parseResult, CommandOptions options, RootCommand rootCommand)
     {
-        var unsupported = rootCommand.Options.Except(options.Init.Options).Where(option => option != options.TelemetryOptOut)
+        var command = parseResult.CommandResult.Command;
+        var unsupported = rootCommand.Options.Except(command.Options).Where(option => option != options.TelemetryOptOut)
             .FirstOrDefault(option => parseResult.GetResult(option) is { Implicit: false });
         if (unsupported is not null)
         {
-            throw new WarningException($"Option '{unsupported.Name}' cannot be used with 'config init'.");
+            throw new WarningException($"Option '{unsupported.Name}' cannot be used with 'config {command.Name}'.");
         }
+        var directory = parseResult.GetValue(options.TargetPath) ?? parseResult.GetValue(options.Path) ?? SysEnv.CurrentDirectory;
+        if (command == options.Edit)
+        {
+            return new Arguments { Wizard = new ConfigurationEditRequest(directory, parseResult.GetValue(options.Config)) };
+        }
+
         var output = parseResult.GetValue(options.MigrationOutputFile);
         var force = parseResult.GetValue(options.Force);
         var workflow = parseResult.GetValue(options.Workflow);
@@ -134,8 +141,7 @@ internal class ArgumentParser(
         {
             throw new WarningException("--force requires --workflow and --output.");
         }
-        var directory = parseResult.GetValue(options.TargetPath) ?? parseResult.GetValue(options.Path) ?? SysEnv.CurrentDirectory;
-        return new Arguments { Init = new(workflow, output, force, directory) };
+        return new Arguments { Wizard = new ConfigurationInitRequest(directory, workflow, output, force) };
     }
 
     /// <summary>Maps configuration validation arguments, allowing the telemetry opt-out alongside validation options.</summary>
@@ -644,6 +650,11 @@ internal class ArgumentParser(
         init.Options.Add(force);
         configCommand.Subcommands.Add(init);
 
+        var edit = new Command("edit", "Interactively edit an existing v7 configuration and preview changes before saving.");
+        edit.Options.Add(config);
+        edit.Options.Add(targetPath);
+        configCommand.Subcommands.Add(edit);
+
         var get = new Command("get", "Queries a scalar property of the effective v7 configuration as JSON.");
         var propertyPath = new Argument<string>("property-path")
         {
@@ -728,7 +739,7 @@ internal class ArgumentParser(
             EnsureAssemblyInfo: ensureAssemblyInfo, UpdateWixVersionFile: updateWixVersionFile,
             Url: url, Branch: branch, Username: username, Password: password,
             Commit: commit, DynamicRepoLocation: dynamicRepoLocation, NoPartialClone: noPartialClone,
-            ConfigCommand: configCommand, Init: init, Workflow: workflow, Migrate: migrate,
+            ConfigCommand: configCommand, Init: init, Edit: edit, Workflow: workflow, Migrate: migrate,
             MigrationInputFile: migrationInputFile, MigrationOutputFile: migrationOutputFile,
             InPlace: inPlace, Force: force, Get: get, PropertyPath: propertyPath, CliSchema: cliSchema,
             Validate: validate, ValidationFormat: validationFormat, TelemetryOptOut: telemetryOptOut
@@ -865,6 +876,7 @@ internal class ArgumentParser(
         Option<bool> NoPartialClone,
         Command ConfigCommand,
         Command Init,
+        Command Edit,
         Option<string?> Workflow,
         Command Migrate,
         Option<string?> MigrationInputFile,

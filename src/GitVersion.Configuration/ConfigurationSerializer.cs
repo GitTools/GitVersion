@@ -56,20 +56,26 @@ internal class ConfigurationSerializer : IConfigurationSerializer
     // Only the YAML boundary needs a mapping. Never serialize the finalized builder
     // model here: it contains inherited defaults and inferred branch relationships.
     internal static string SerializeOverrides(string workflow, IEnumerable<WizardOverride> overrides)
+        => SerializeOverrides([new WizardOverride(["workflow"], workflow), .. overrides]);
+
+    internal static string SerializeOverrides(IEnumerable<WizardOverride> overrides)
     {
-        Dictionary<object, object?> document = new() { ["workflow"] = workflow };
+        Dictionary<object, object?> document = [];
         foreach (var edit in overrides)
         {
             var parent = document;
             foreach (var key in edit.Path[..^1])
             {
-                if (!parent.ContainsKey(key))
+                if (parent.GetValueOrDefault(key) is not Dictionary<object, object?>)
                 {
                     parent[key] = new Dictionary<object, object?>();
                 }
                 parent = (Dictionary<object, object?>)parent[key]!;
             }
-            parent[edit.Path[^1]] = edit.Value;
+            // Empty mappings from an existing file must not become mutable draft state.
+            parent[edit.Path[^1]] = edit.Value is Dictionary<object, object?> { Count: 0 }
+                ? new Dictionary<object, object?>()
+                : edit.Value;
         }
         return SerializeDocument(document);
     }

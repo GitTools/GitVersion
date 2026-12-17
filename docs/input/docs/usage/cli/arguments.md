@@ -165,6 +165,30 @@ The first command prints YAML to stdout. The second writes a file and fails if
 it exists. Add `--force` only when you intend to replace the entire file,
 including any comments and custom settings.
 
+## Edit configuration
+
+Run `gitversion config edit` in a terminal to change an existing v7 file.
+The command uses the same discovery rules as `config validate`, including
+the current worktree root. Use `--config` to select a specific file.
+
+```shell
+gitversion config edit
+gitversion config edit --target-path ../my-worktree
+gitversion config edit --config candidate.yml
+```
+
+Choose **Guided** or **Advanced** to edit the current workflow's settings.
+Both modes share a draft. **Use inherited value** removes just the selected
+override. Other explicit settings stay in the file, including values equal to
+workflow defaults. An omitted workflow stays omitted.
+
+Choose **Continue** to validate and preview the YAML, then **Save** to replace
+the selected file. Saving rewrites the YAML and removes comments and original
+formatting. **Back** returns to the editor. Cancelling or making no changes
+leaves the original file untouched. If the file changes before saving, reopen
+it and reapply your changes. To start from a different workflow, use
+`config init` with a separate output file.
+
 ## Validate configuration
 
 Validate a candidate with the established v7 POSIX CLI before inspecting effective settings:

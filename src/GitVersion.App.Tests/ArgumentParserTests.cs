@@ -255,7 +255,7 @@ public class ArgumentParserTests : TestBase
     {
         var exception = Should.Throw<WarningException>(() => this.argumentParser.ParseArguments("config"));
 
-        exception.Message.ShouldBe("The 'config' command requires a subcommand. Use 'gitversion config init', 'gitversion config get', 'gitversion config validate' or 'gitversion config migrate'.");
+        exception.Message.ShouldBe("The 'config' command requires a subcommand. Use 'gitversion config init', 'gitversion config edit', 'gitversion config get', 'gitversion config validate' or 'gitversion config migrate'.");
     }
 
     [Test]

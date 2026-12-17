@@ -16,7 +16,7 @@ internal class GitVersionAppModule(string[]? args = null) : IGitVersionModule
         services.AddSingleton<IGitVersionExecutor, GitVersionExecutor>();
         services.AddSingleton(sp => new Lazy<IGitVersionExecutor>(sp.GetRequiredService<IGitVersionExecutor>));
         services.AddSingleton<ConfigurationQueryExecutor>();
-        services.AddSingleton<ConfigurationInitExecutor>();
+        services.AddSingleton<ConfigurationWizardExecutor>();
         services.AddSingleton<ConfigurationValidationExecutor>();
         services.AddSingleton<GitVersionToolRunner>();
         services.AddSingleton<IConfigurationMigrationExecutor, ConfigurationMigrationExecutor>();

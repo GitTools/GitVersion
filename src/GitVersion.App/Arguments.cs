@@ -9,7 +9,7 @@ internal class Arguments
     public string? ConfigurationFile;
     public IReadOnlyDictionary<object, object?> OverrideConfiguration = new Dictionary<object, object?>();
     public bool ShowConfiguration;
-    internal ConfigurationInitRequest? Init;
+    internal ConfigurationWizardRequest? Wizard;
     internal bool ValidateConfiguration;
     internal bool ValidationJson;
     internal string[] ValidationOverrides = [];

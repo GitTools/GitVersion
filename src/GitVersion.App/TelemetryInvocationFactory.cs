@@ -7,7 +7,7 @@ internal static class TelemetryInvocationFactory
 {
     /// <summary>Keeps raw values in the CLI and defers option projection until an event is selected.</summary>
     internal static TelemetryInvocation Create(Arguments args) => new(args.TelemetryOptOut,
-        args.IsHelp || args.IsVersion || args.IsCliSchema || args.Init is not null || args.ValidateConfiguration ||
+        args.IsHelp || args.IsVersion || args.IsCliSchema || args.Wizard is not null || args.ValidateConfiguration ||
         args.IsConfigurationMigration || args.ShowConfiguration || args.ConfigurationPropertyPath != null,
         () => CanonicalOptions(args),
         () => typeof(Arguments).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
