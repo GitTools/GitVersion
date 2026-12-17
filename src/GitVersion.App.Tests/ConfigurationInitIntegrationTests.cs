@@ -1,4 +1,6 @@
 using GitVersion.Configuration;
+using GitVersion.Testing.Extensions;
+using LibGit2Sharp;
 
 namespace GitVersion.App.Tests;
 
@@ -56,6 +58,42 @@ public class ConfigurationInitIntegrationTests
             File.WriteAllText(rootFile, "{}");
         }
 
+        AssertWizardDestinations(child, rootFile, configured);
+        child.GetFiles().ShouldBeEmpty();
+    }
+
+    [Test]
+    public void LinkedWorktreeUsesItsOwnConfigurationForInitAndValidation()
+    {
+        using var fixture = new EmptyRepositoryFixture();
+        fixture.Repository.MakeATaggedCommit("1.0.0");
+        var branch = fixture.Repository.CreateBranch("feature/linked");
+        var worktree = new DirectoryInfo(Path.Combine(this.directory.FullName, "linked"));
+        fixture.Repository.Worktrees.Add(branch.CanonicalName, "linked", worktree.FullName, false);
+        var primaryFile = Path.Combine(fixture.RepositoryPath, ".GitVersion.yaml");
+        File.WriteAllText(primaryFile, "workflow: GitFlow/v1");
+        var child = worktree.CreateSubdirectory("src/app");
+        var linkedFile = Path.Combine(worktree.FullName, "GitVersion.yml");
+
+        AssertWizardDestinations(worktree, primaryFile, false);
+        AssertWizardDestinations(child, primaryFile, false);
+        var create = Execute("config init --workflow GitHubFlow/v1 --output GitVersion.yml", worktree.FullName);
+        create.ExitCode.ShouldBe(0, create.Output);
+
+        AssertWizardDestinations(child, linkedFile, true);
+        var conflict = Execute("config init --workflow GitFlow/v1 --output GitVersion.yml --force", child.FullName);
+        conflict.ExitCode.ShouldBe(1, conflict.Output);
+        conflict.StandardError!.ShouldContain(linkedFile);
+        child.GetFiles().ShouldBeEmpty();
+        File.ReadAllText(primaryFile).ShouldBe("workflow: GitFlow/v1");
+        File.ReadAllText(linkedFile).ShouldBe("workflow: GitHubFlow/v1\n");
+        var validation = Execute("config validate", child.FullName);
+        validation.ExitCode.ShouldBe(0, validation.Output);
+        validation.Output!.ShouldContain(linkedFile);
+    }
+
+    private static void AssertWizardDestinations(DirectoryInfo target, string rootFile, bool configured)
+    {
         using var host = CliHost.CreateCliHostBuilder(["config", "init"]).Build();
         var executor = host.Services.GetRequiredService<ConfigurationInitExecutor>();
         var messages = new List<string>();
@@ -70,11 +108,10 @@ public class ConfigurationInitIntegrationTests
             return choices[0];
         }, _ => throw new InvalidOperationException(), messages.Add);
 
-        executor.RunWizard(prompts, child.FullName, null).ShouldBe(1);
+        executor.RunWizard(prompts, target.FullName, null).ShouldBe(1);
         destinations.ShouldContain(ConfigurationStarter.Print);
-        destinations.Contains(Path.Combine(child.FullName, "GitVersion.yml")).ShouldBe(!configured);
+        destinations.Contains(Path.Combine(target.FullName, "GitVersion.yml")).ShouldBe(!configured);
         messages.Any(message => message.Contains(rootFile, StringComparison.Ordinal)).ShouldBe(configured);
-        child.GetFiles().ShouldBeEmpty();
     }
 
     [Test]
