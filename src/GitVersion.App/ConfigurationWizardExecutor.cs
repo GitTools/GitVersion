@@ -63,9 +63,9 @@ internal sealed class ConfigurationWizardExecutor(
             throw new WarningException("Configuration file not found. Specify an existing file with --config or use config init.");
         }
 
-        // Replace the target, preserving a configuration symlink itself.
-        path = fileSystem.File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
-        var original = fileSystem.File.ReadAllText(path);
+        var bytes = fileSystem.File.ReadAllBytes(path);
+        using var reader = new StreamReader(new MemoryStream(bytes));
+        var original = reader.ReadToEnd();
         var yaml = ConfigurationWizard.EditExisting(path, original, resolver, prompts);
         if (yaml is null)
         {
@@ -73,7 +73,7 @@ internal sealed class ConfigurationWizardExecutor(
         }
         if (yaml != original)
         {
-            Save(path, yaml, true, original);
+            SaveEdit(path, yaml, bytes);
         }
         return 0;
     }
@@ -173,32 +173,10 @@ internal sealed class ConfigurationWizardExecutor(
             throw new WarningException($"Creating '{path}' would make configuration discovery ambiguous with '{existing}'. Use --output with a custom name such as candidate.yml.");
         }
 
-        Save(path, yaml, force);
-    }
-
-    private void Save(string path, string yaml, bool force, string? original = null)
-    {
         var temporary = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.tmp");
         try
         {
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-            if (original is not null && !OperatingSystem.IsWindows())
-            {
-                options.UnixCreateMode = fileSystem.File.GetUnixFileMode(path);
-            }
-            using (var writer = new StreamWriter(fileSystem.FileStream.New(temporary, options)))
-            {
-                writer.Write(yaml);
-            }
-            // Creation applies the process umask, which can strip existing group access.
-            if (!OperatingSystem.IsWindows() && options.UnixCreateMode is { } mode)
-            {
-                fileSystem.File.SetUnixFileMode(temporary, mode);
-            }
-            if (original is not null && (!fileSystem.File.Exists(path) || fileSystem.File.ReadAllText(path) != original))
-            {
-                throw new WarningException("The configuration changed during editing. Reopen it before saving.");
-            }
+            fileSystem.File.WriteAllText(temporary, yaml);
             fileSystem.File.Move(temporary, path, overwrite: force);
         }
         finally
@@ -208,5 +186,40 @@ internal sealed class ConfigurationWizardExecutor(
                 fileSystem.File.Delete(temporary);
             }
         }
+    }
+
+    private void SaveEdit(string path, string yaml, byte[] original)
+    {
+        // Keep the existing file's owner, group, ACLs and links. Replacing it
+        // with a temporary file can grant access through inherited permissions.
+        using var stream = fileSystem.File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        if (stream.Length != original.Length)
+        {
+            throw new WarningException("The configuration changed during editing. Reopen it before saving.");
+        }
+        var current = new byte[original.Length];
+        stream.ReadExactly(current);
+        if (!current.AsSpan().SequenceEqual(original))
+        {
+            throw new WarningException("The configuration changed during editing. Reopen it before saving.");
+        }
+
+        try
+        {
+            WriteContents(stream, System.Text.Encoding.UTF8.GetBytes(yaml));
+        }
+        catch (IOException)
+        {
+            WriteContents(stream, original);
+            throw;
+        }
+    }
+
+    private static void WriteContents(Stream stream, byte[] contents)
+    {
+        stream.Position = 0;
+        stream.Write(contents);
+        stream.SetLength(contents.Length);
+        stream.Flush();
     }
 }

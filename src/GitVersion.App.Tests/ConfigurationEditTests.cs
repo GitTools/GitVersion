@@ -140,8 +140,9 @@ public class ConfigurationEditTests
         File.GetUnixFileMode(file).ShouldBe(mode);
     }
 
-    [Test]
-    public void RejectsExternalChangesAfterPreview()
+    [TestCase("# external change")]
+    [TestCase("workflow: GitHubFlow/v2")]
+    public void RejectsExternalChangesAfterPreview(string replacement)
     {
         var file = Path.Combine(this.directory.FullName, "GitVersion.yml");
         File.WriteAllText(file, "workflow: GitHubFlow/v1");
@@ -151,13 +152,13 @@ public class ConfigurationEditTests
             {
                 if (text.StartsWith("Preview", StringComparison.Ordinal))
                 {
-                    File.WriteAllText(file, "# external change");
+                    File.WriteAllText(file, replacement);
                 }
             }
         };
 
         Should.Throw<WarningException>(() => Edit(prompts, this.directory.FullName)).Message.ShouldContain("changed");
-        File.ReadAllText(file).ShouldBe("# external change");
+        File.ReadAllText(file).ShouldBe(replacement);
         this.directory.GetFiles().Length.ShouldBe(1);
     }
 
