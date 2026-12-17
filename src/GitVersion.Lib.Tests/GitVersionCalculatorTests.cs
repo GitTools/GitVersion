@@ -14,6 +14,71 @@ public class GitVersionCalculatorTests
     }
 
     [Test]
+    public void OptionsOverrideTheSelectedFileForOneCalculation()
+    {
+        using var fixture = new EmptyRepositoryFixture();
+        fixture.MakeATaggedCommit("1.2.3");
+        var root = fixture.RepositoryPath;
+        File.WriteAllText(Path.Combine(root, "custom.yml"), "output:\n  custom-version-format: 'file-{Major}'");
+        var overrides = new Dictionary<object, object?>
+        {
+            ["output"] = new Dictionary<object, object?> { ["custom-version-format"] = "runtime-{Major}" }
+        };
+        var options = new GitVersionOptions
+        {
+            WorkingDirectory = Directory.CreateDirectory(Path.Combine(root, "nested")).FullName,
+            ConfigurationInfo = { ConfigurationFile = "custom.yml", OverrideConfiguration = overrides },
+            OutputFile = Path.Combine(root, "output.json"),
+            LogFilePath = Path.Combine(root, "log.txt")
+        };
+        var before = Snapshot(root);
+        GitVersionCalculator.Calculate(options).CustomVersion.ShouldBe("runtime-1");
+        GitVersionCalculator.Calculate(root, "custom.yml").CustomVersion.ShouldBe("file-1");
+        GitVersionCalculator.Calculate(root, null).ShouldBe(GitVersionCalculator.Calculate(root));
+        options.WorkingDirectory.ShouldBe(Path.Combine(root, "nested"));
+        options.ConfigurationInfo.ConfigurationFile.ShouldBe("custom.yml");
+        options.ConfigurationInfo.OverrideConfiguration.ShouldBeSameAs(overrides);
+        options.Settings.NoCache.ShouldBeFalse();
+        options.Settings.NoFetch.ShouldBeFalse();
+        options.Settings.NoNormalize.ShouldBeFalse();
+        Snapshot(root).ShouldBe(before);
+    }
+
+    [Test]
+    public void RejectsUnsupportedTargetsBeforeRepositoryDiscovery()
+    {
+        foreach (var target in new GitVersionOptions[]
+                 {
+                     new() { RepositoryInfo = { TargetUrl = "https://example.invalid/repo" } },
+                     new() { RepositoryInfo = { ClonePath = "clone" } },
+                     new() { RepositoryInfo = { TargetBranch = "develop" } },
+                     new() { RepositoryInfo = { CommitId = "abc123" } }
+                 })
+        {
+            Should.Throw<ArgumentException>(() => GitVersionCalculator.Calculate(target)).Message.ShouldContain("local HEAD");
+        }
+    }
+
+    [Test]
+    public void TrackedBranchFilterAppliesToDetachedHead()
+    {
+        using var fixture = new EmptyRepositoryFixture();
+        var sha = fixture.MakeATaggedCommit("1.2.3");
+        fixture.MakeACommit();
+        fixture.Checkout(sha);
+        var options = new GitVersionOptions
+        {
+            WorkingDirectory = fixture.RepositoryPath,
+            Settings = { OnlyTrackedBranches = true }
+        };
+        GitVersionCalculator.Calculate(fixture.RepositoryPath).BranchName.ShouldBe("main");
+        var result = GitVersionCalculator.Calculate(options);
+        result.BranchName.ShouldNotBe("main");
+        result.Sha.ShouldBe(sha);
+        fixture.Repository.Info.IsHeadDetached.ShouldBeTrue();
+    }
+
+    [Test]
     public async Task IndependentCallsSeeCurrentHead()
     {
         using var first = new EmptyRepositoryFixture();
@@ -118,13 +183,21 @@ public class GitVersionCalculatorTests
     }
 
     [Test]
-    public void RejectsShallowHistory()
+    public void ShallowHistoryRequiresExplicitOptIn()
     {
         using var fixture = new EmptyRepositoryFixture();
+        var parent = fixture.MakeACommit();
         var sha = fixture.MakeACommit();
+        HideCommitObject(fixture, parent);
         File.WriteAllText(Path.Combine(fixture.Repository.Info.Path, "shallow"), sha + "\n");
         Should.Throw<InvalidOperationException>(() => GitVersionCalculator.Calculate(fixture.RepositoryPath))
             .Message.ShouldContain("shallow");
+        var options = new GitVersionOptions
+        {
+            WorkingDirectory = fixture.RepositoryPath,
+            Settings = { AllowShallow = true }
+        };
+        GitVersionCalculator.Calculate(options).Sha.ShouldBe(sha);
     }
 
     [Test]
@@ -133,10 +206,16 @@ public class GitVersionCalculatorTests
         using var fixture = new EmptyRepositoryFixture();
         var parent = fixture.MakeACommit();
         fixture.MakeACommit();
-        var file = Path.Combine(fixture.Repository.Info.Path, "objects", parent[..2], parent[2..]);
-        File.Move(file, file + ".missing");
+        var file = HideCommitObject(fixture, parent);
         Should.Throw<GitVersionException>(() => GitVersionCalculator.Calculate(fixture.RepositoryPath));
         File.Exists(file).ShouldBeFalse();
+    }
+
+    private static string HideCommitObject(EmptyRepositoryFixture fixture, string sha)
+    {
+        var file = Path.Combine(fixture.Repository.Info.Path, "objects", sha[..2], sha[2..]);
+        File.Move(file, file + ".missing");
+        return file;
     }
 
     [Test]

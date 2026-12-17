@@ -12,8 +12,27 @@ public static class GitVersionCalculator
     /// <summary>Calculates the version at HEAD without fetching, normalizing or writing a cache.</summary>
     /// <param name="repositoryPath">An existing directory in a non-shallow working tree.</param>
     /// <param name="configPath">An absolute or repository-root-relative configuration file, or null for discovery.</param>
-    public static GitVersionVariables Calculate(string repositoryPath, string? configPath = null)
+    public static GitVersionVariables Calculate(string repositoryPath, string? configPath = null) =>
+        Calculate(new GitVersionOptions
+        {
+            WorkingDirectory = repositoryPath,
+            ConfigurationInfo = { ConfigurationFile = configPath }
+        });
+
+    /// <summary>Calculates the version at local HEAD without modifying the supplied options.</summary>
+    /// <remarks>Uses the working directory, configuration file, overrides and branch filtering.
+    /// Fetching, normalization, disk caching and output generation are always disabled.</remarks>
+    public static GitVersionVariables Calculate(GitVersionOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
+        var target = options.RepositoryInfo;
+        if (!string.IsNullOrWhiteSpace(target.TargetUrl) || !string.IsNullOrWhiteSpace(target.ClonePath)
+            || !string.IsNullOrWhiteSpace(target.TargetBranch) || !string.IsNullOrWhiteSpace(target.CommitId))
+        {
+            throw new ArgumentException("Only local HEAD is supported. Set WorkingDirectory and leave repository selectors unset.", nameof(options));
+        }
+
+        var repositoryPath = options.WorkingDirectory;
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryPath);
         var path = Path.GetFullPath(repositoryPath);
         if (!Directory.Exists(path))
@@ -23,7 +42,7 @@ public static class GitVersionCalculator
 
         try
         {
-            return CalculateLocal(path, configPath);
+            return CalculateLocal(path, options);
         }
         catch (GitObjectStoreException exception)
         {
@@ -31,16 +50,24 @@ public static class GitVersionCalculator
         }
     }
 
-    private static GitVersionVariables CalculateLocal(string repositoryPath, string? configPath)
+    private static GitVersionVariables CalculateLocal(string repositoryPath, GitVersionOptions input)
     {
         var root = GitRepositoryLayout.TryDiscover(repositoryPath)?.WorkingDirectory
             ?? throw new ArgumentException($"No Git working tree found at '{repositoryPath}'.", nameof(repositoryPath));
         var options = new GitVersionOptions
         {
             WorkingDirectory = root,
-            Settings = { NoCache = true, NoFetch = true, NoNormalize = true }
+            ConfigurationInfo = { OverrideConfiguration = input.ConfigurationInfo.OverrideConfiguration },
+            Settings =
+            {
+                NoCache = true,
+                NoFetch = true,
+                NoNormalize = true,
+                OnlyTrackedBranches = input.Settings.OnlyTrackedBranches,
+                AllowShallow = input.Settings.AllowShallow
+            }
         };
-        if (configPath is not null)
+        if (input.ConfigurationInfo.ConfigurationFile is { } configPath)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(configPath);
             options.ConfigurationInfo.RequiredConfigurationFile = Path.GetFullPath(configPath, root);
@@ -50,7 +77,7 @@ public static class GitVersionCalculator
         using var provider = CreateProvider(options);
         var repository = provider.GetRequiredService<IGitRepository>();
         repository.DiscoverRepository(root);
-        if (repository.IsShallow)
+        if (repository.IsShallow && !options.Settings.AllowShallow)
         {
             throw new InvalidOperationException("GitVersion requires full history. The repository is shallow.");
         }

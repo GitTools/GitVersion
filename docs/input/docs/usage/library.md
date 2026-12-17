@@ -35,14 +35,53 @@ relative to that root, even when calling from a subdirectory.
 var version = GitVersionCalculator.Calculate(repositoryPath, "config/version.yml");
 ```
 
+## Pass calculation options
+
+Use the existing `GitVersionOptions` type from `GitVersion.Core` to apply
+overrides to one calculation. Use nested dictionaries matching the v7
+configuration sections.
+
+```csharp
+using GitVersion;
+using GitVersion.Lib;
+
+var options = new GitVersionOptions
+{
+    WorkingDirectory = Directory.GetCurrentDirectory(),
+    ConfigurationInfo =
+    {
+        ConfigurationFile = "config/version.yml",
+        OverrideConfiguration = new Dictionary<object, object?>
+        {
+            ["output"] = new Dictionary<object, object?>
+            {
+                ["custom-version-format"] = "build-{Major}.{Minor}.{Patch}"
+            }
+        }
+    },
+    Settings = { OnlyTrackedBranches = true }
+};
+
+var version = GitVersionCalculator.Calculate(options);
+Console.WriteLine(version.CustomVersion);
+```
+
+Omit `ConfigurationFile` to discover the file at the repository root.
+`OnlyTrackedBranches` controls branch inference for detached HEAD. The
+calculator leaves your options unchanged. It rejects repository URLs, clone
+paths, branch names and commit selectors. CLI output and file-update options
+have no effect.
+
 ## Local calculation
 
 Each call reads the current HEAD, local history, tags and working tree status.
 Detached HEAD follows the local CLI's branch inference. CI branch hints do not
 override HEAD. Configuration formats can still read environment variables.
 
-Use a working tree with full history and the tags you need. Bare and shallow
-repositories are unsupported. The library does not launch Git or GitVersion,
+Use a working tree with full history and the tags you need. Bare repositories
+are unsupported. Shallow repositories are rejected by default. You can set
+`Settings.AllowShallow = true` to use only the available history, which may
+produce a different version. The library does not launch Git or GitVersion,
 clone, fetch, update refs, write a cache, change build numbers or edit files.
 Prepare the checkout before calling it. Missing history can affect the version
 or cause calculation to fail.
