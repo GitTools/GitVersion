@@ -6,12 +6,11 @@ namespace GitVersion;
 
 internal sealed class SnapshotOutputExecutor(IFileSystem fileSystem, ConfigurationResolver resolver, IGitVersionOutputTool output)
 {
+    private static readonly UTF8Encoding SnapshotEncoding = new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+
     public void Execute(GitVersionOptions options)
     {
-        var json = options.InputFile is null or "-"
-            ? ReadInput(Console.IsInputRedirected, Console.In)
-            : fileSystem.File.ReadAllText(options.InputFile);
-        var variables = VersionVariableSerializer.FromSnapshot(json);
+        var variables = VersionVariableSerializer.FromSnapshot(ReadSnapshot(options.InputFile));
         var updateBuildNumber = ResolveBuildNumber(options);
 
         output.OutputVariables(variables, updateBuildNumber);
@@ -19,8 +18,25 @@ internal sealed class SnapshotOutputExecutor(IFileSystem fileSystem, Configurati
         output.UpdateWixVersionFile(variables);
     }
 
-    internal static string ReadInput(bool redirected, TextReader reader) => redirected
-        ? reader.ReadToEnd()
+    private string ReadSnapshot(string? inputFile)
+    {
+        using var stream = inputFile is null or "-"
+            ? OpenStandardInput(Console.IsInputRedirected)
+            : fileSystem.File.OpenRead(inputFile);
+        // Consume an optional UTF-8 preamble without switching to a permissive decoder.
+        using var reader = new StreamReader(stream, SnapshotEncoding, detectEncodingFromByteOrderMarks: false);
+        try
+        {
+            return reader.ReadToEnd();
+        }
+        catch (DecoderFallbackException)
+        {
+            throw new WarningException("Expected a UTF-8 encoded variables JSON document.");
+        }
+    }
+
+    internal static Stream OpenStandardInput(bool redirected) => redirected
+        ? Console.OpenStandardInput()
         : throw new WarningException("Pipe 'gitversion calculate' into 'gitversion output' or specify --input <file>.");
 
     private bool ResolveBuildNumber(GitVersionOptions options)

@@ -76,7 +76,9 @@ public class SnapshotCommandTests
 
     private static Process Start(string directory, string command)
     {
-        var start = new ProcessStartInfo(ExecutableHelper.DotNetExecutable, ExecutableHelper.GetExecutableArgs(command))
+        var dotnet = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!,
+            "..", "..", "..", OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
+        var start = new ProcessStartInfo(dotnet, ExecutableHelper.GetExecutableArgs(command))
         {
             WorkingDirectory = directory,
             RedirectStandardInput = true,
@@ -91,7 +93,7 @@ public class SnapshotCommandTests
 
     [Test]
     public void InteractiveInputFailsWithGuidance() =>
-        Should.Throw<WarningException>(() => SnapshotOutputExecutor.ReadInput(false, TextReader.Null)).Message.ShouldContain("--input");
+        Should.Throw<WarningException>(() => SnapshotOutputExecutor.OpenStandardInput(false)).Message.ShouldContain("--input");
 
     [Test]
     public void OptionalProvenanceCanBeOmittedButAliasesMustAgree()
@@ -119,6 +121,63 @@ public class SnapshotCommandTests
             new KeyValuePair<string, string?>("TEAMCITY_VERSION", "8.0.0"));
         result.ExitCode.ShouldBe(0, result.Output);
         result.StandardOutput!.ShouldContain("##teamcity[buildNumber '1.2.3']");
+    }
+
+    [TestCase("version.json", false)]
+    [TestCase("version.json", true)]
+    [TestCase("-", false)]
+    [TestCase("-", true)]
+    public async Task InvalidUtf8CannotWriteFilesOrBuildCommands(string input, bool withBom)
+    {
+        var bytes = Encoding.UTF8.GetBytes(this.snapshot);
+        var index = bytes.AsSpan().IndexOf("1.2.3"u8);
+        index.ShouldBeGreaterThanOrEqualTo(0);
+        bytes[index] = 0xff;
+        var result = await RunWithBytes(input, withBom ? [.. Encoding.UTF8.Preamble, .. bytes] : bytes,
+            "--output buildserver file --update-wix-version-file");
+
+        result.ExitCode.ShouldBe(1, result.StandardError);
+        result.StandardOutput.ShouldBeEmpty();
+        result.StandardError.ShouldContain("UTF-8");
+        this.directory.GetFiles().Length.ShouldBe(1);
+    }
+
+    [TestCase("version.json")]
+    [TestCase("-")]
+    public async Task Utf8BomIsAcceptedForBothSources(string input)
+    {
+        var result = await RunWithBytes(input, [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(this.snapshot)], "--show-variable FullSemVer");
+        result.ExitCode.ShouldBe(0, result.StandardError);
+        result.StandardOutput.Trim().ShouldBe("1.2.3");
+    }
+
+    private async Task<(int ExitCode, string StandardOutput, string StandardError)> RunWithBytes(string input, byte[] bytes, string options)
+    {
+        if (input != "-")
+        {
+            await File.WriteAllBytesAsync(Input, bytes);
+        }
+        using var process = Start(this.directory.FullName, $"output --input {input} {options}");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        if (input == "-")
+        {
+            await process.StandardInput.BaseStream.WriteAsync(bytes);
+        }
+        process.StandardInput.Close();
+        await process.WaitForExitAsync();
+        return (process.ExitCode, await stdout, await stderr);
+    }
+
+    [TestCase("")]
+    [TestCase("   ")]
+    public void BlankOutputPathCannotEmitBuildCommands(string path)
+    {
+        var result = Execute($"--output buildserver file --output-file \"{path}\" --update-wix-version-file");
+        result.ExitCode.ShouldBe(1, result.Output);
+        result.StandardOutput.ShouldBeEmpty();
+        result.StandardError!.ShouldContain("--output-file");
+        this.directory.GetFiles().Length.ShouldBe(1);
     }
 
     [Test]
@@ -177,8 +236,8 @@ public class SnapshotCommandTests
     {
         var target = this.directory.CreateSubdirectory("output");
         var project = Path.Combine(target.CreateSubdirectory("src").FullName, "app.csproj");
-        File.WriteAllText(project, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Version>0.0.0</Version></PropertyGroup></Project>");
-        File.WriteAllText(Path.Combine(this.directory.FullName, "custom.yml"), "output:\n  assembly-informational-format: changed");
+        await File.WriteAllTextAsync(project, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Version>0.0.0</Version></PropertyGroup></Project>");
+        await File.WriteAllTextAsync(Path.Combine(this.directory.FullName, "custom.yml"), "output:\n  assembly-informational-format: changed");
         using var process = Start(this.directory.FullName,
             "output --target-path ./output --config custom.yml --input version.json --output file --output-file version.json --update-project-files \"src/**/*.csproj\" --update-wix-version-file");
         // A file must win even when stdin contains invalid JSON.
@@ -187,8 +246,8 @@ public class SnapshotCommandTests
         var errors = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
         process.ExitCode.ShouldBe(0, await errors);
-        File.ReadAllText(Input).ShouldBe(this.snapshot.TrimEnd());
-        File.ReadAllText(project).ShouldContain("<Version>1.2.3</Version>");
+        (await File.ReadAllTextAsync(Input)).ShouldBe(this.snapshot.TrimEnd());
+        (await File.ReadAllTextAsync(project)).ShouldContain("<Version>1.2.3</Version>");
         File.Exists(Path.Combine(target.FullName, WixVersionFileUpdater.WixVersionFileName)).ShouldBeTrue();
     }
 

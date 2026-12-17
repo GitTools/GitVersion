@@ -158,6 +158,10 @@ internal class ArgumentParser(
         {
             throw new WarningException("Unknown output type.");
         }
+        if (arguments.OutputFile != null && string.IsNullOrWhiteSpace(arguments.OutputFile))
+        {
+            throw new WarningException("Specify a non-empty path with --output-file.");
+        }
         if (arguments.ShowVariable != null && arguments.Format != null)
         {
             throw new WarningException("Cannot specify both --show-variable and --format.");
