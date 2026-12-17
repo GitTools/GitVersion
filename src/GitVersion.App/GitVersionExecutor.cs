@@ -21,7 +21,7 @@ internal class GitVersionExecutor(
         Initialize(gitVersionOptions);
 
         var exitCode = !this.configurationQueryExecutor.TryExecute(gitVersionOptions)
-            ? this.toolRunner.Run(gitVersionOptions.Mode)
+            ? this.toolRunner.Run(gitVersionOptions)
             : 0;
 
         if (exitCode != 0)

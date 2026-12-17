@@ -22,6 +22,8 @@ and AssemblyInfo, project and WiX updates.
 stdin or `--input -`. An explicit filename takes precedence over stdin.
 Use trusted snapshots for build commands and file updates. Dotenv writes text
 with the `GitVersion_` prefix and leaves the parent shell unchanged.
+For build-server and dotenv output, each snapshot value must fit on one line.
+Use JSON to preserve multiline values.
 
 For `output`, relative input, configuration and output filenames use the invocation
 directory. Update discovery and quoted globs use the target directory. JSON is the
@@ -35,7 +37,8 @@ only the target directory is checked for `GitVersion.yml`, `GitVersion.yaml`,
 Other outputs skip configuration unless requested. Configuration cannot change
 assembly, informational or custom version values already in the snapshot.
 Run `calculate` again to change them. Invalid input or configuration stops output
-before writes. A later write failure can leave earlier writes in place.
+before writes. Combined and snapshot commands serialize updates to the same target
+directory on the same machine. A later write failure can leave earlier writes in place.
 
 ## JSON and a single variable
 

@@ -65,19 +65,10 @@ internal sealed class ProjectFileUpdater(ILogger<ProjectFileUpdater> logger, IFi
 
         this.logger.LogDebug("Update file: {LocalProjectFile}", localProjectFile);
 
-        var backupProjectFile = localProjectFile + ".bak";
-        this.fileSystem.File.Copy(localProjectFile, backupProjectFile, true);
+        var backupProjectFile = $"{localProjectFile}.{Guid.NewGuid():N}.bak";
+        this.fileSystem.File.Copy(localProjectFile, backupProjectFile);
 
-        this.restoreBackupTasks.Add(() =>
-        {
-            if (this.fileSystem.File.Exists(localProjectFile))
-            {
-                this.fileSystem.File.Delete(localProjectFile);
-            }
-
-            this.fileSystem.File.Move(backupProjectFile, localProjectFile);
-        });
-
+        this.restoreBackupTasks.Add(() => this.fileSystem.File.Move(backupProjectFile, localProjectFile, overwrite: true));
         this.cleanupBackupTasks.Add(() => this.fileSystem.File.Delete(backupProjectFile));
 
         if (!assemblyVersion.IsNullOrWhiteSpace())

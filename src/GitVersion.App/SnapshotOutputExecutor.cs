@@ -11,11 +11,18 @@ internal sealed class SnapshotOutputExecutor(IFileSystem fileSystem, Configurati
     public void Execute(GitVersionOptions options)
     {
         var variables = VersionVariableSerializer.FromSnapshot(ReadSnapshot(options.InputFile));
-        var updateBuildNumber = ResolveBuildNumber(options);
+        if (options.Output.Contains(OutputType.BuildServer) || options.Output.Contains(OutputType.DotEnv))
+        {
+            foreach (var (key, value) in variables)
+            {
+                if (value?.AsSpan().ContainsAny('\r', '\n') == true)
+                {
+                    throw new WarningException($"Variable '{key}' contains a line break and cannot be written to buildserver or dotenv output.");
+                }
+            }
+        }
 
-        output.OutputVariables(variables, updateBuildNumber);
-        output.UpdateAssemblyInfo(variables);
-        output.UpdateWixVersionFile(variables);
+        OutputWriter.Write(output, options, variables, ResolveBuildNumber(options));
     }
 
     private string ReadSnapshot(string? inputFile)

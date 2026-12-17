@@ -256,10 +256,94 @@ public class SnapshotCommandTests
     {
         var file = Path.Combine(this.directory.FullName, "AssemblyInfo.cs");
         File.WriteAllText(file, "[assembly: AssemblyVersion(\"0.0.0.0\")]");
+        File.WriteAllText(file + ".bak", "existing backup");
         var result = Execute("--update-assembly-info AssemblyInfo.cs");
+        File.ReadAllText(file + ".bak").ShouldBe("existing backup");
         result.ExitCode.ShouldBe(0, result.Output);
         var expected = VersionVariableSerializer.FromSnapshot(this.snapshot).AssemblySemVer;
         File.ReadAllText(file).ShouldContain($"AssemblyVersion(\"{expected}\")");
+    }
+
+    [TestCase("\r")]
+    [TestCase("\n")]
+    [TestCase("\r\n")]
+    public void MultilineSnapshotCannotCreateEnvironmentRecords(string newline)
+    {
+        var document = JsonNode.Parse(this.snapshot)!.AsObject();
+        var value = $"main{newline}OTHER=value";
+        document["BranchName"] = value;
+        File.WriteAllText(Input, document.ToJsonString());
+        var environmentFile = Path.Combine(this.directory.FullName, "github.env");
+        File.WriteAllText(environmentFile, "existing=value");
+
+        var result = GitVersionHelper.ExecuteIn(this.directory.FullName,
+            " output --input version.json --output buildserver file --update-wix-version-file", false,
+            new("GITHUB_ACTIONS", "true"), new("GITHUB_ENV", environmentFile));
+
+        result.ExitCode.ShouldBe(1, result.Output);
+        result.StandardOutput.ShouldBeEmpty();
+        result.StandardError!.ShouldContain("BranchName");
+        File.ReadAllText(environmentFile).ShouldBe("existing=value");
+        this.directory.GetFiles().Length.ShouldBe(2);
+        Execute("--output dotenv").ExitCode.ShouldBe(1);
+        JsonNode.Parse(Execute("--output json").StandardOutput!)!["BranchName"]!.GetValue<string>().ShouldBe(value);
+    }
+
+    [Test]
+    public void FailedProjectUpdateRestoresOnlyItsOwnBackup()
+    {
+        var project = Path.Combine(this.directory.FullName, "app.csproj");
+        const string original = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Version>0.0.0</Version></PropertyGroup></Project>";
+        File.WriteAllText(project, original);
+        File.WriteAllText(project + ".bak", "existing backup");
+        File.WriteAllText(Path.Combine(this.directory.FullName, "broken.csproj"), "<");
+
+        var result = Execute("--update-project-files app.csproj broken.csproj");
+
+        result.ExitCode.ShouldBe(1, result.Output);
+        File.ReadAllText(project).ShouldBe(original);
+        File.ReadAllText(project + ".bak").ShouldBe("existing backup");
+        this.directory.GetFiles("*.bak").Length.ShouldBe(1);
+    }
+
+    [Test]
+    public async Task ConcurrentWritersPublishOneConsistentSnapshot()
+    {
+        using var repository = new EmptyRepositoryFixture();
+        repository.MakeATaggedCommit("3.4.5");
+        var target = repository.RepositoryPath;
+        var projects = Enumerable.Range(0, 20).Select(i => Path.Combine(target, $"project{i}.csproj")).ToArray();
+        foreach (var project in projects)
+        {
+            await File.WriteAllTextAsync(project, "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Version>0.0.0</Version></PropertyGroup></Project>");
+        }
+
+        var otherInput = Path.Combine(this.directory.FullName, "other.json");
+        var other = JsonNode.Parse(this.snapshot)!.AsObject();
+        other["SemVer"] = "2.3.4";
+        await File.WriteAllTextAsync(otherInput, other.ToJsonString());
+
+        const string updates = "--update-project-files --output file --update-wix-version-file";
+        using var combined = Start(target, $"--no-fetch --no-normalize {updates}");
+        using var first = Start(target, $"output --input \"{Input}\" {updates}");
+        using var second = Start(target, $"output --input \"{otherInput}\" {updates}");
+        await Task.WhenAll(WaitForWriter(combined), WaitForWriter(first), WaitForWriter(second));
+
+        var json = await File.ReadAllTextAsync(Path.Combine(target, "GitVersion.json"));
+        var version = VersionVariableSerializer.FromSnapshot(json).SemVer;
+        foreach (var project in projects)
+        {
+            (await File.ReadAllTextAsync(project)).ShouldContain($"<Version>{version}</Version>");
+        }
+        (await File.ReadAllTextAsync(Path.Combine(target, WixVersionFileUpdater.WixVersionFileName))).ShouldContain($"<?define SemVer=\"{version}\"");
+        Directory.GetFiles(target, "*.bak").ShouldBeEmpty();
+
+        static async Task WaitForWriter(Process process)
+        {
+            var errors = process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            process.ExitCode.ShouldBe(0, await errors);
+        }
     }
 
     [Test]
