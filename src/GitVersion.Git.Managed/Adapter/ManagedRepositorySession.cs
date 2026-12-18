@@ -30,7 +30,8 @@ internal sealed class ManagedRepositorySession : IDisposable
         ReferenceStore = layout.CreateReferenceStore();
         // Shallow boundaries are part of the snapshot: the walker grafts the commits listed
         // in .git/shallow as parentless, the way git and libgit2 treat them.
-        Walker = new(ObjectStore, layout.ReadShallowCommits().ToHashSet());
+        Walker = new(ObjectStore, layout.ReadShallowCommits().ToHashSet(), new(() =>
+            Configuration.GetBoolean("core", null, "commitGraph") == false ? null : GitCommitGraphIndex.TryOpen(layout.CommonDirectory)));
         TreeDiff = new(ObjectStore);
         StatusCalculator = new(layout, ObjectStore);
         this.configuration = new(() => GitConfigurationFile.Load(Path.Combine(Layout.CommonDirectory, "config")));
@@ -117,15 +118,25 @@ internal sealed class ManagedRepositorySession : IDisposable
             return existing;
         }
 
-        // The walker's parsed-commit cache is the single parse per session; walks
-        // load most commits first, so wrapping reuses those parses.
-        return Walker.TryLoadCommit(objectId) is { } innerCommit
-            ? WrapCommit(innerCommit)
+        return Walker.TryLoadCommit(objectId) is { } commit
+            ? WrapCommit(objectId, commit.Parents)
             : null;
     }
 
-    public ManagedCommit WrapCommit(GitCommit innerCommit) =>
-        this.commits.GetOrAdd(innerCommit.Sha, _ => new(innerCommit, this.repository));
+    internal ManagedCommit? TryGetWalkCommit(GitObjectId id)
+    {
+        if (this.commits.TryGetValue(id, out var existing))
+        {
+            return existing;
+        }
+
+        return Walker.Graph?.TryGetEntry(id) is { } entry
+            ? WrapCommit(id, entry.Parents)
+            : TryGetCommit(id);
+    }
+
+    private ManagedCommit WrapCommit(GitObjectId id, IReadOnlyList<GitObjectId> parents) =>
+        this.commits.GetOrAdd(id, static (key, state) => new(key, state.parents, state.session), (parents, session: this));
 
     public IReadOnlyList<string> GetDiffPaths(ManagedCommit commit) =>
         this.diffPathsCache.GetOrAdd(commit.ObjectId, _ =>

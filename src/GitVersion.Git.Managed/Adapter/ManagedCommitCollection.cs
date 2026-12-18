@@ -2,7 +2,7 @@ using GitVersion.Extensions;
 
 namespace GitVersion.Git;
 
-internal sealed class ManagedCommitCollection : ICommitCollection
+internal sealed class ManagedCommitCollection : ICommitCollection, IReachableCommitSearch
 {
     private readonly ManagedGitRepository repository;
     private readonly bool fromHead;
@@ -13,7 +13,7 @@ internal sealed class ManagedCommitCollection : ICommitCollection
 
     // Memoizes the walk result for the session it was computed against, so repeated
     // enumerations are cheap while mutations (which replace the session) stay visible.
-    private (ManagedRepositorySession Session, IReadOnlyList<ICommit> Commits)? cached;
+    private (ManagedRepositorySession Session, IReadOnlyList<GitObjectId> Commits)? cached;
 
     private ManagedCommitCollection(
         ManagedGitRepository repository,
@@ -65,15 +65,196 @@ internal sealed class ManagedCommitCollection : ICommitCollection
             commitFilter.FirstParentOnly);
     }
 
-    private IReadOnlyList<ICommit> GetCommits()
+    public IEnumerable<ICommit>? TryGetReachable(IReadOnlyList<ICommit> candidates)
+    {
+        if (this.include.Count != 1 || this.exclude.Count != 0 || this.firstParentOnly)
+        {
+            return null;
+        }
+
+        var session = this.repository.Session;
+        var remaining = new HashSet<GitObjectId>();
+        foreach (var candidate in candidates)
+        {
+            if (candidate is not ManagedCommit commit)
+            {
+                return null;
+            }
+
+            remaining.Add(commit.ObjectId);
+        }
+
+        if (this.cached is { } memo && ReferenceEquals(memo.Session, session))
+        {
+            remaining.ExceptWith(memo.Commits);
+        }
+        else if (session.Walker.Graph is not { } graph || !RemoveReachable(graph, session.ObjectStore, remaining))
+        {
+            return null;
+        }
+
+        return candidates.Where(commit => !remaining.Contains(((ManagedCommit)commit).ObjectId));
+    }
+
+    private bool RemoveReachable(GitCommitGraphIndex graph, GitObjectStore store, HashSet<GitObjectId> remaining)
+    {
+        var minimum = uint.MaxValue;
+        foreach (var id in remaining)
+        {
+            if (graph.TryGetEntry(id) is not { } candidate)
+            {
+                return false;
+            }
+
+            minimum = Math.Min(minimum, candidate.Generation);
+        }
+
+        var pending = new Stack<GitObjectId>();
+        var seen = new HashSet<GitObjectId>();
+        pending.Push(this.include[0]);
+        while (remaining.Count > 0 && pending.TryPop(out var id))
+        {
+            if (!seen.Add(id))
+            {
+                continue;
+            }
+
+            if (graph.TryGetEntry(id) is not { } entry || !store.ContainsObject(id))
+            {
+                return false;
+            }
+
+            remaining.Remove(id);
+            // Parents always have lower generations, regardless of timestamp skew.
+            if (entry.Generation > minimum)
+            {
+                foreach (var parent in entry.Parents)
+                {
+                    pending.Push(parent);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    public IReadOnlyList<ICommit>? TryGetIncrementCommits(ICommit head, ICommit? source, IReadOnlySet<string> excludedShas)
+    {
+        var session = this.repository.Session;
+        if (session.Walker.Graph is not { } graph || head is not ManagedCommit tip
+            || source is not (null or ManagedCommit))
+        {
+            return null;
+        }
+
+        return new IncrementWalk(session, graph, excludedShas).Run(tip, source as ManagedCommit);
+    }
+
+    private sealed class IncrementWalk(ManagedRepositorySession session, GitCommitGraphIndex graph, IReadOnlySet<string> excludedShas)
+    {
+        private readonly PriorityQueue<GitObjectId, long> pending = new();
+        private readonly Dictionary<GitObjectId, bool> states = [];
+        private int visible;
+
+        public IReadOnlyList<ICommit>? Run(ManagedCommit tip, ManagedCommit? source)
+        {
+            if (!Enqueue(tip.ObjectId, false) || (source is not null && !Enqueue(source.ObjectId, true)))
+            {
+                return null;
+            }
+
+            // Children precede their parents, so all exclusions have propagated by dequeue time.
+            var commits = new List<ICommit>();
+            while (this.visible > 0)
+            {
+                var id = this.pending.Dequeue();
+                var hidden = this.states[id];
+                if (!hidden)
+                {
+                    this.visible--;
+                    commits.Add(session.TryGetWalkCommit(id)!);
+                }
+
+                if (graph.TryGetEntry(id)!.Parents.Any(parent => !Enqueue(parent, hidden)))
+                {
+                    return null;
+                }
+            }
+
+            return commits;
+        }
+
+        private bool Enqueue(GitObjectId id, bool hidden)
+        {
+            if (this.states.TryGetValue(id, out var wasHidden))
+            {
+                if (hidden && !wasHidden)
+                {
+                    this.states[id] = true;
+                    this.visible--;
+                }
+
+                return true;
+            }
+
+            // Long ranges are cheaper to project once and share across base versions.
+            const int searchLimit = 1024;
+            if (this.states.Count >= searchLimit || graph.TryGetEntry(id) is not { } entry || !session.ObjectStore.ContainsObject(id))
+            {
+                return false;
+            }
+
+            hidden |= excludedShas.Contains(id.ToString());
+            this.states.Add(id, hidden);
+            this.pending.Enqueue(id, -(long)entry.Generation);
+            if (!hidden)
+            {
+                this.visible++;
+            }
+
+            return true;
+        }
+    }
+
+    private IEnumerable<ICommit> GetCommits()
     {
         var session = this.repository.Session;
 
         if (this.cached is { } memo && ReferenceEquals(memo.Session, session))
         {
-            return memo.Commits;
+            foreach (var id in memo.Commits)
+            {
+                yield return session.TryGetWalkCommit(id) ?? session.GetCommit(id);
+            }
+
+            yield break;
         }
 
+        var options = CreateWalkOptions(session);
+        if (options.Include.Count == 0)
+        {
+            yield break;
+        }
+
+        // FirstOrDefault can stop here. If the caller filters out the tip, resume
+        // with the normal walk so equal dates and clock skew keep their ordering.
+        var emitTip = options.Sort == GitRevisionSortStrategies.Time && options.Include.Count == 1
+            && options.Exclude.Count == 0 && session.Walker.Graph?.IsLatest(options.Include[0]) == true;
+        if (emitTip)
+        {
+            yield return session.GetCommit(options.Include[0]);
+        }
+
+        var commits = session.Walker.Walk(options);
+        this.cached = (session, commits);
+        for (var i = emitTip ? 1 : 0; i < commits.Count; i++)
+        {
+            yield return session.TryGetWalkCommit(commits[i]) ?? session.GetCommit(commits[i]);
+        }
+    }
+
+    private GitRevisionWalkOptions CreateWalkOptions(ManagedRepositorySession session)
+    {
         var options = new GitRevisionWalkOptions
         {
             Sort = this.sort,
@@ -100,12 +281,7 @@ internal sealed class ManagedCommitCollection : ICommitCollection
             options.Exclude.Add(id);
         }
 
-        IReadOnlyList<ICommit> commits = options.Include.Count == 0
-            ? []
-            : [.. session.Walker.Walk(options).Select(session.WrapCommit)];
-
-        this.cached = (session, commits);
-        return commits;
+        return options;
     }
 
     private static GitObjectId? ResolveCommitish(ICommitish? item) =>

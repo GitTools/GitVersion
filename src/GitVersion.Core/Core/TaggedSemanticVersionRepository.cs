@@ -47,6 +47,28 @@ internal sealed class TaggedSemanticVersionRepository(ILogger<TaggedSemanticVers
 
         return result;
 
+        IEnumerable<ICommit> GetTaggedCommits(ILookup<ICommit, SemanticVersionWithTag> versions)
+        {
+            if (versions.Count == 0)
+            {
+                return [];
+            }
+
+            var commits = branch.Commits;
+            if (ignore.IsEmpty && commits is IReachableCommitSearch search)
+            {
+                // The lookup is already newest first. Equal dates need the original walk's tie order.
+                var candidates = versions.Select(group => group.Key).ToArray();
+                if (candidates.DistinctBy(commit => commit.When).Count() == candidates.Length
+                    && search.TryGetReachable(candidates) is { } reachable)
+                {
+                    return reachable;
+                }
+            }
+
+            return ignore.Filter(commits);
+        }
+
         IEnumerable<SemanticVersionWithTag> GetElements()
         {
             using (this.logger.StartIndentedScope($"Getting tagged semantic versions on branch '{branch.Name.Canonical}'. " +
@@ -54,7 +76,7 @@ internal sealed class TaggedSemanticVersionRepository(ILogger<TaggedSemanticVers
             {
                 var semanticVersions = GetTaggedSemanticVersions(tagPrefix, format, ignore);
 
-                foreach (var commit in ignore.Filter(branch.Commits))
+                foreach (var commit in GetTaggedCommits(semanticVersions))
                 {
                     foreach (var semanticVersion in semanticVersions[commit])
                     {

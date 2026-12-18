@@ -147,6 +147,27 @@ internal sealed class GitObjectStore : IDisposable
         }
     }
 
+    // A commit-graph may outlive objects removed by pruning. Check availability
+    // without inflating the contents of every packed commit in a revision walk.
+    internal bool ContainsObject(GitObjectId id)
+    {
+        if (this.multiPackIndex.Value is { } midx && midx.GetOffset(id) is { } location
+            && GetPack(midx.PackNames[location.PackIndex]).HasData)
+        {
+            return true;
+        }
+
+        return this.packNames.Value.Any(name => GetPack(name).ContainsObject(id))
+            || File.Exists(LooseObjectPath(id))
+            || this.alternates.Any(alternate => alternate.ContainsObject(id));
+    }
+
+    private string LooseObjectPath(GitObjectId id)
+    {
+        var sha = id.ToString();
+        return Path.Combine(ObjectDirectory, sha[..2], sha[2..]);
+    }
+
     private (Stream Stream, string ObjectType)? TryGetObjectCore(GitObjectId objectId, string? objectType)
     {
         // Prefer the multi-pack-index when present.
@@ -192,10 +213,7 @@ internal sealed class GitObjectStore : IDisposable
 
     private (Stream Stream, string ObjectType)? TryGetLooseObject(GitObjectId objectId, string? objectType)
     {
-        var sha = objectId.ToString();
-        var path = Path.Combine(ObjectDirectory, sha[..2], sha[2..]);
-
-        if (!FileHelpers.TryOpen(path, out var fileStream))
+        if (!FileHelpers.TryOpen(LooseObjectPath(objectId), out var fileStream))
         {
             return null;
         }

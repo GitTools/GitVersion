@@ -3,6 +3,27 @@ namespace GitVersion.Git.Managed.Tests;
 [TestFixture]
 public class PackedObjectTests
 {
+    [TestCase(false)]
+    [TestCase(true)]
+    public void IndexAloneCannotEstablishObjectAvailability(bool multiPack)
+    {
+        using var repository = new GitTestRepository();
+        var id = GitObjectId.Parse(repository.Commit("packed"));
+        repository.Run("repack", "-a", "-d", "-q");
+        repository.Run("prune-packed");
+        if (multiPack)
+        {
+            repository.Run("multi-pack-index", "write");
+        }
+
+        using var store = repository.OpenObjectStore();
+        // Discover the pack names and indexes without opening the data file.
+        store.ContainsObject(GitObjectId.Parse(new string('1', 40))).ShouldBeFalse();
+        var pack = Directory.GetFiles(Path.Combine(repository.ObjectsDirectory, "pack"), "*.pack").Single();
+        File.Move(pack, pack + ".removed");
+        store.ContainsObject(id).ShouldBeFalse();
+    }
+
     [Test]
     public void ReadsCommitsFromAPackFile()
     {

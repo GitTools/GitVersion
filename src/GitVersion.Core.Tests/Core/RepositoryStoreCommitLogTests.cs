@@ -235,15 +235,44 @@ public class RepositoryStoreCommitLogTests : TestBase
         commits.QueryCount.ShouldBe(1);
     }
 
-    /// <summary>
-    /// The scan for a commit resetting the version bump reads the whole history. It must go through the cached
-    /// graph as well, or the common path where nothing resets the bump costs two walks instead of one.
-    /// </summary>
     [Test]
-    public void IncrementStrategyFinderReadsTheWholeHistoryWithASingleRevisionWalk()
+    public void ResetOnlyRequiresAnOrderedWalkWhenItIsInTheCandidateRange()
+    {
+        using var fixture = new EmptyRepositoryFixture("main");
+        fixture.MakeACommit("initial");
+        fixture.MakeACommit("+semver: major");
+        fixture.MakeACommit("=semver: none");
+        fixture.MakeACommit("+semver: patch");
+        using var repository = fixture.Repository.ToGitRepository();
+        var head = repository.Head.Tip.ShouldNotBeNull();
+        var reset = head.Parents.Single();
+        var commits = new CountingCommitCollection(repository.Commits);
+        var countingRepository = Substitute.For<IGitRepository>();
+        countingRepository.Commits.Returns(commits);
+        countingRepository.Tags.Returns(repository.Tags);
+        var store = new RepositoryStore(NullLogger<RepositoryStore>.Instance, countingRepository);
+        var tags = new TaggedSemanticVersionRepository(NullLogger<TaggedSemanticVersionRepository>.Instance, store);
+        var fullConfiguration = GitFlowConfigurationBuilder.New.Build();
+        var context = new GitVersionContext(repository.Head, head, fullConfiguration,
+            isCurrentCommitTagged: false, numberOfUncommittedChanges: 0);
+        var finder = new IncrementStrategyFinder(
+            new(() => context), store, tags,
+            Substitute.For<IEffectiveBranchConfigurationFinder>(), Substitute.For<IEnvironment>());
+        var configuration = fullConfiguration
+            .GetEffectiveConfiguration(ReferenceName.FromBranchName("main"));
+
+        finder.DetermineIncrementedField(head, reset, false, configuration, null).ShouldBe(VersionField.Patch);
+        commits.QueryCount.ShouldBe(1);
+
+        finder.DetermineIncrementedField(head, null, false, configuration, null).ShouldBe(VersionField.Patch);
+        commits.QueryCount.ShouldBe(2);
+    }
+
+    [Test]
+    public void IncrementStrategyFinderUsesOneRevisionWalkAcrossBaseVersionsWithoutResets()
     {
         using var fixture = CreateBranchedAndMergedRepository();
-        var repository = fixture.Repository.ToGitRepository();
+        using var repository = fixture.Repository.ToGitRepository();
         var commits = new CountingCommitCollection(repository.Commits);
         var countingRepository = Substitute.For<IGitRepository>();
         countingRepository.Commits.Returns(commits);

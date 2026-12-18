@@ -13,14 +13,11 @@ internal class IncrementStrategyFinder(
     IEnvironment environment)
     : IIncrementStrategyFinder
 {
-    private static readonly IReadOnlySet<string> NothingExcluded = new HashSet<string>(StringComparer.Ordinal);
-
     private readonly Dictionary<CommitIncrementCacheKey, CommitMessageIncrement?> commitIncrementCache = [];
     private readonly Dictionary<string, (ICommit? MergeBase, EffectiveConfiguration[] Sources)> mergeSourceCache = [];
     private readonly Dictionary<(string Branch, string? Tip), EffectiveConfiguration[]> effectiveConfigurationCache = [];
     private readonly Dictionary<string, HashSet<string>> firstParentHistoryCache = [];
     private readonly Dictionary<TaggedCommits, IReadOnlySet<string>> targetShasCache = [];
-    private readonly Dictionary<VersionBumpResetScan, bool> versionBumpResetCache = [];
     private readonly Dictionary<(string Commit, EffectiveConfiguration Target), bool> compatibleMainBranchHistoryCache = [];
 
     private readonly Lazy<GitVersionContext> contextLazy = contextLazy.NotNull();
@@ -31,7 +28,7 @@ internal class IncrementStrategyFinder(
 
     private GitVersionContext Context => this.contextLazy.Value;
 
-    // The store which GitVersion registers derives commit logs from a single cached revision walk. A store
+    // The store which GitVersion registers can narrow increment ranges or share a cached revision walk. A store
     // supplied by an embedding application does not have to, in which case the original walk per base version
     // source is used, so replacing IRepositoryStore keeps working and simply forgoes the optimization.
     private readonly ICachedCommitLogProvider? commitLogProvider = repositoryStore as ICachedCommitLogProvider;
@@ -616,7 +613,8 @@ internal class IncrementStrategyFinder(
     private readonly record struct CommitIncrementCacheKey(
         string Commit, Regex Major, Regex Minor, Regex Patch, Regex NoBump, Regex Reset);
 
-    private CommitMessageIncrement? GetIncrementForCommits(EffectiveConfiguration configuration, ICommit[] commits)
+    private CommitMessageIncrement? GetIncrementForCommits(
+        EffectiveConfiguration configuration, IEnumerable<ICommit> commits, IReadOnlySet<string>? includedCommits = null)
     {
         commits.NotNull();
 
@@ -630,6 +628,16 @@ internal class IncrementStrategyFinder(
         CommitMessageIncrement? result = null;
         foreach (var commit in commits)
         {
+            if (includedCommits is not null && !includedCommits.Contains(commit.Sha))
+            {
+                continue;
+            }
+
+            if (configuration.CommitMessageIncrementing == CommitMessageIncrementMode.MergeMessageOnly && commit.Parents.Count < 2)
+            {
+                continue;
+            }
+
             var commitMessageIncrement = GetIncrementFromCommit(
                 commit, majorRegex, minorRegex, patchRegex, noBumpRegex, versionBumpResetRegex);
             if (!commitMessageIncrement.HasValue)
@@ -659,26 +667,23 @@ internal class IncrementStrategyFinder(
             return null;
         }
 
-        IEnumerable<ICommit> commits = GetCommitHistory(
-            configuration: configuration,
-            baseVersionSource: baseVersionSource,
-            currentCommit: currentCommit,
-            label: label
-        );
-
-        if (includedCommits is not null)
+        var targetShas = GetTargetShas(configuration, label);
+        if (this.commitLogProvider is { } provider)
         {
-            commits = commits.Where(commit => includedCommits.Contains(commit.Sha));
+            var commits = provider.GetIncrementCommits(baseVersionSource, currentCommit, configuration.Ignore, targetShas);
+            var increment = GetIncrementForCommits(configuration, commits, includedCommits);
+
+            // The graph search and cached log can return commits in a different order.
+            // Only a reset in this range makes the order matter. Replay that range in
+            // revision-walk order, reusing the per-commit message results.
+            if (increment is not { VersionBumpNeedsToBeReset: true })
+            {
+                return increment;
+            }
         }
 
-        if (configuration.CommitMessageIncrementing == CommitMessageIncrementMode.MergeMessageOnly)
-        {
-            commits = commits.Where(c => c.Parents.Count > 1);
-        }
-
-        return GetIncrementForCommits(configuration,
-            commits: [.. commits]
-        );
+        var ordered = GetCommitHistoryFromIndividualWalk(baseVersionSource, currentCommit, configuration.Ignore, targetShas);
+        return GetIncrementForCommits(configuration, ordered, includedCommits);
     }
 
     private CommitMessageIncrement? FindCommitMessageIncrement(
@@ -689,13 +694,15 @@ internal class IncrementStrategyFinder(
             return null;
         }
 
-        commits = commits.Where(commit => commitHistory.Contains(commit.Sha));
-        if (configuration.CommitMessageIncrementing == CommitMessageIncrementMode.MergeMessageOnly)
-        {
-            commits = commits.Where(commit => commit.Parents.Count > 1);
-        }
+        return GetIncrementForCommits(configuration, commits, commitHistory);
+    }
 
-        return GetIncrementForCommits(configuration, [.. commits]);
+    private IReadOnlyList<ICommit> GetCommitHistory(
+        EffectiveConfiguration configuration, ICommit? baseVersionSource, ICommit currentCommit, string? label)
+    {
+        var targetShas = GetTargetShas(configuration, label);
+        return this.commitLogProvider?.GetIncrementCommits(baseVersionSource, currentCommit, configuration.Ignore, targetShas)
+            ?? GetCommitHistoryFromIndividualWalk(baseVersionSource, currentCommit, configuration.Ignore, targetShas);
     }
 
     private static Regex TryGetRegexOrDefault(string? messageRegex, Regex defaultRegex) =>
@@ -703,13 +710,7 @@ internal class IncrementStrategyFinder(
             ? defaultRegex
             : RegexPatterns.Cache.GetOrAdd(messageRegex);
 
-    /// <summary>
-    /// Returns the commits between <paramref name="baseVersionSource"/> and <paramref name="currentCommit"/>
-    /// whose messages may contribute to the increment, with the commits already covered by another version tag
-    /// and everything they build upon left out.
-    /// </summary>
-    private IReadOnlyList<ICommit> GetCommitHistory(
-        EffectiveConfiguration configuration, ICommit? baseVersionSource, ICommit currentCommit, string? label)
+    private IReadOnlySet<string> GetTargetShas(EffectiveConfiguration configuration, string? label)
     {
         var tagPrefix = configuration.TagPrefixPattern;
         var semanticVersionFormat = configuration.SemanticVersionFormat;
@@ -719,7 +720,7 @@ internal class IncrementStrategyFinder(
         // contribute to the increment. The set of those tags does not depend on the base version source, so it
         // is resolved once per tag configuration instead of once per commit log. A null label is not the same
         // as an empty one -- it matches every pre-release label -- so it has to stay distinct in the key.
-        var targetShas = this.targetShasCache.GetOrAdd(new(tagPrefix ?? string.Empty, semanticVersionFormat, label, ignore), () =>
+        return this.targetShasCache.GetOrAdd(new(tagPrefix ?? string.Empty, semanticVersionFormat, label, ignore), () =>
             this.taggedSemanticVersionRepository
                 .GetTaggedSemanticVersions(tagPrefix, semanticVersionFormat, ignore)
                 .SelectMany(versionWithTags => versionWithTags)
@@ -727,53 +728,6 @@ internal class IncrementStrategyFinder(
                 .Where(versionWithTag => versionWithTag.Value.IsMatchForBranchSpecificLabel(label))
                 .Select(versionWithTag => versionWithTag.Tag.TargetSha)
                 .ToHashSet(StringComparer.Ordinal));
-
-        if (this.commitLogProvider is not { } provider)
-        {
-            return GetCommitHistoryFromIndividualWalk(baseVersionSource, currentCommit, ignore, targetShas);
-        }
-
-        if (ContainsVersionBumpReset(provider, configuration, currentCommit))
-        {
-            return GetCommitHistoryFromIndividualWalk(baseVersionSource, currentCommit, ignore, targetShas);
-        }
-
-        return provider.GetCommitLog(baseVersionSource, currentCommit, ignore, targetShas);
-    }
-
-    /// <summary>
-    /// Reports whether any commit reachable from <paramref name="currentCommit"/> resets the accumulated version
-    /// bump.
-    /// </summary>
-    /// <remarks>
-    /// The optimized commit log is a subsequence of one revision walk. Its contents are identical to a walk which
-    /// hides the base version source, but commits sharing a committer timestamp may be emitted in a different
-    /// order, because the ordering of equally timed commits depends on the shape of the priority queue the walk
-    /// maintains. <see cref="GetIncrementForCommits"/> consolidates the increments of all commits, which does not
-    /// depend on their order, unless a commit resets the accumulated bump: it stops at the first such commit. Only
-    /// then does the order become part of the result, so only then is the slower walk per base version source used.
-    /// <para>
-    /// The scan reads the full history through the same cached revision walk the optimized commit log is derived
-    /// from, so it costs no additional walk. It deliberately asks about the whole history rather than about the
-    /// commits of one base version source, which is conservative: a single commit resetting the bump anywhere in
-    /// the history sends every base version source down the walking path, even the ones whose commit log does not
-    /// contain it. That keeps the check to one pass over the history instead of one per base version source.
-    /// </para>
-    /// </remarks>
-    private bool ContainsVersionBumpReset(
-        ICachedCommitLogProvider provider, EffectiveConfiguration configuration, ICommit currentCommit)
-    {
-        var pattern = configuration.VersionBumpResetMessage
-            ?? RegexPatterns.VersionCalculation.DefaultVersionBumpResetRegexPattern;
-
-        return this.versionBumpResetCache.GetOrAdd(new(currentCommit.Sha, configuration.Ignore, pattern), () =>
-        {
-            var regex = TryGetRegexOrDefault(
-                configuration.VersionBumpResetMessage, RegexPatterns.VersionCalculation.DefaultVersionBumpResetRegex);
-
-            return provider.GetCommitLog(null, currentCommit, configuration.Ignore, NothingExcluded)
-                .Any(commit => regex.IsMatch(commit.Message));
-        });
     }
 
     /// <summary>
@@ -902,7 +856,4 @@ internal class IncrementStrategyFinder(
     /// <summary>Identifies the commits carrying a version tag which matches one tag configuration.</summary>
     private readonly record struct TaggedCommits(
         string TagPrefix, SemanticVersionFormat Format, string? Label, IIgnoreConfiguration Ignore);
-
-    /// <summary>Identifies the search for a commit resetting the version bump in the history of one head commit.</summary>
-    private readonly record struct VersionBumpResetScan(string HeadSha, IIgnoreConfiguration Ignore, string Pattern);
 }
