@@ -8,6 +8,8 @@ GitVersion 7 exposes its command tree as [OpenCLI][opencli] 0.1 JSON:
 
 ```shell
 gitversion --cli-schema
+gitversion calculate --cli-schema
+gitversion output --cli-schema
 gitversion config --cli-schema
 gitversion config migrate --cli-schema
 gitversion config validate --cli-schema
@@ -17,6 +19,9 @@ Each invocation writes the same complete document to stdout, followed by a newli
 and exits successfully. The document describes commands, aliases, options,
 positional arguments, value arity, and accepted values where available. The
 application version comes from the executable's assembly metadata.
+
+From v7.1, the tree lists `calculate` and `output` with their own options, including
+`output --input`. Schema export and command help never read snapshot input.
 
 The tree includes `config validate` and its local `--format json`, `--config`,
 `--override-config` and `--target-path` options. This local format option selects

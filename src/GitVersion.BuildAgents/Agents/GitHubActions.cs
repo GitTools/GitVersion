@@ -20,9 +20,9 @@ internal class GitHubActions(IEnvironment environment, ILogger<GitHubActions> lo
     public override string[] SetOutputVariables(string name, string? value) =>
         []; // There is no equivalent function in GitHub Actions.
 
-    public override void WriteIntegration(Action<string?> writer, GitVersionVariables variables, bool updateBuildNumber = true)
+    internal override void WriteIntegration(Action<string?> writer, Action<string?> protocol, GitVersionVariables variables, bool updateBuildNumber)
     {
-        base.WriteIntegration(writer, variables, updateBuildNumber);
+        base.WriteIntegration(writer, protocol, variables, updateBuildNumber);
 
         // https://docs.github.com/en/free-pro-team@latest/actions/reference/workflow-commands-for-github-actions#environment-files
         // The outgoing environment variables must be written to a temporary file (identified by the $GITHUB_ENV environment

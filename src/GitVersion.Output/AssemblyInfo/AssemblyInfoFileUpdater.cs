@@ -43,19 +43,10 @@ internal sealed class AssemblyInfoFileUpdater(ILogger<AssemblyInfoFileUpdater> l
     private void UpdateAssemblyInfoFile(IFileInfo assemblyInfoFile, GitVersionVariables variables)
     {
         var localAssemblyInfo = assemblyInfoFile.FullName;
-        var backupAssemblyInfo = localAssemblyInfo + ".bak";
-        this.fileSystem.File.Copy(localAssemblyInfo, backupAssemblyInfo, true);
+        var backupAssemblyInfo = $"{localAssemblyInfo}.{Guid.NewGuid():N}.bak";
+        this.fileSystem.File.Copy(localAssemblyInfo, backupAssemblyInfo);
 
-        this.restoreBackupTasks.Add(() =>
-        {
-            if (this.fileSystem.File.Exists(localAssemblyInfo))
-            {
-                this.fileSystem.File.Delete(localAssemblyInfo);
-            }
-
-            this.fileSystem.File.Move(backupAssemblyInfo, localAssemblyInfo);
-        });
-
+        this.restoreBackupTasks.Add(() => this.fileSystem.File.Move(backupAssemblyInfo, localAssemblyInfo, overwrite: true));
         this.cleanupBackupTasks.Add(() => this.fileSystem.File.Delete(backupAssemblyInfo));
 
         var originalFileContents = this.fileSystem.File.ReadAllText(localAssemblyInfo);

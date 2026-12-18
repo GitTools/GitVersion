@@ -25,18 +25,21 @@ internal abstract class BuildAgentBase(IEnvironment environment, ILogger logger,
     public virtual bool PreventFetch() => true;
     public virtual bool ShouldCleanUpRemotes() => false;
 
-    public virtual void WriteIntegration(Action<string?> writer, GitVersionVariables variables, bool updateBuildNumber = true)
+    public void WriteIntegration(Action<string?> writer, GitVersionVariables variables, bool updateBuildNumber = true) =>
+        WriteIntegration(writer, writer, variables, updateBuildNumber);
+
+    internal virtual void WriteIntegration(Action<string?> writer, Action<string?> protocol, GitVersionVariables variables, bool updateBuildNumber)
     {
         if (updateBuildNumber)
         {
             writer($"Set Build Number for '{GetType().Name}'.");
-            writer(SetBuildNumber(variables));
+            protocol(SetBuildNumber(variables));
         }
 
         writer($"Set Output Variables for '{GetType().Name}'.");
         foreach (var buildParameter in SetOutputVariables(variables))
         {
-            writer(buildParameter);
+            protocol(buildParameter);
         }
     }
 

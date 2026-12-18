@@ -15,7 +15,7 @@ internal class ConfigurationFileLocator(
     public const string DefaultFileNameDotted = $".{DefaultFileName}";
     public const string DefaultAlternativeFileNameDotted = $".{DefaultAlternativeFileName}";
 
-    private readonly string[] SupportedConfigFileNames =
+    internal static readonly string[] SupportedConfigFileNames =
     [
         DefaultFileName,
         DefaultAlternativeFileName,
@@ -60,7 +60,7 @@ internal class ConfigurationFileLocator(
 
         var files = this.fileSystem.Directory.GetFiles(directoryPath);
         Array.Sort(files, StringComparer.Ordinal);
-        foreach (var fileName in this.SupportedConfigFileNames)
+        foreach (var fileName in SupportedConfigFileNames)
         {
             this.logger.LogDebug("Trying to find configuration file {FileName} at '{DirectoryPath}'", fileName, directoryPath);
             var matchingFile = files.FirstOrDefault(file => string.Equals(FileSystemHelper.Path.GetFileName(file), fileName, StringComparison.OrdinalIgnoreCase));
@@ -105,7 +105,7 @@ internal class ConfigurationFileLocator(
             throw new WarningException($"Ambiguous configuration file selection from '{workingConfigFile}' and '{projectRootConfigFile}'");
         }
 
-        if (hasConfigInProjectRootDirectory || hasConfigInWorkingDirectory || this.SupportedConfigFileNames.Any(entry => entry.Equals(ConfigurationFile, StringComparison.OrdinalIgnoreCase)))
+        if (hasConfigInProjectRootDirectory || hasConfigInWorkingDirectory || SupportedConfigFileNames.Any(entry => entry.Equals(ConfigurationFile, StringComparison.OrdinalIgnoreCase)))
         {
             return;
         }

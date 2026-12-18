@@ -1,5 +1,11 @@
 ## Unreleased
 
+### GitVersion 7.1 reserves two positional directory names
+
+`gitversion calculate` and `gitversion output` now select commands. If your script
+targets a directory with either name, use `gitversion ./calculate` or
+`gitversion ./output`. See the [v7.1 migration guide][cli-path-migration].
+
 ### GitVersion 7.1 removes the v6 parser and configuration runtime
 
 Only POSIX CLI arguments and nested `calculation` / `output` configuration are
@@ -411,3 +417,5 @@ work for you
 [configuration-migration]: https://gitversion.net/docs/reference/configuration#migrating-master-overrides-from-v5
 
 [azure-variable-migration]: docs/input/docs/migration/v6-to-v7.md#azure-pipelines-variable-names
+
+[cli-path-migration]: docs/input/docs/migration/v7.0-to-v7.1.md#check-scripts-that-pass-a-directory

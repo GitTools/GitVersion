@@ -17,6 +17,24 @@ removed in v7.1 and the selector in v8.
 See [Migration v6 to v7][migration-v6-to-v7] for upgrade guidance and the full argument mapping.
 :::
 
+## Separate calculation and output
+
+From v7.1, run `gitversion calculate [path]` for full variables JSON. It accepts repository,
+authentication, configuration, logging and calculation options. Use shell redirection
+to save the result. Selection, formatting, output, file updates and configuration
+display are unavailable on this command.
+
+Run `gitversion output [path] [--input file]` for selection, formatting, build-server
+output or file updates. It accepts `--config`, `--override-config output.update-build-number=false`
+and `--verbosity`. Repository, authentication and diagnostic options belong to calculation.
+Put the command first, especially with options that accept multiple values. The same
+scope rules apply to options supplied before the command.
+
+Specify a directory once, positionally or with `--target-path`. To run the combined
+command on a directory named `calculate` or `output`, use `./calculate` or `./output`.
+See [Use version output][version-output] for examples. Use `gitversion calculate --help`
+and `gitversion output --help` to inspect the options for each command.
+
 ## Help
 
 Optional POSIX CLI usage telemetry can be disabled with `--telemetry-opt-out`,
@@ -382,3 +400,5 @@ Will use only major and minor version numbers for assembly version. Assembly bui
 [telemetry]: /docs/usage/cli/telemetry
 
 [telemetry-policy]: /docs/usage/cli/telemetry-policy
+
+[version-output]: /docs/usage/cli/output

@@ -30,14 +30,14 @@ internal sealed class CodeBuild : BuildAgentBase
         return currentBranch.IsNullOrEmpty() ? this.environment.GetEnvironmentVariable(SourceVersionEnvironmentVariableName) : currentBranch;
     }
 
-    public override void WriteIntegration(Action<string?> writer, GitVersionVariables variables, bool updateBuildNumber = true)
+    internal override void WriteIntegration(Action<string?> writer, Action<string?> protocol, GitVersionVariables variables, bool updateBuildNumber)
     {
         if (this.file is null)
         {
             return;
         }
 
-        base.WriteIntegration(writer, variables, updateBuildNumber);
+        base.WriteIntegration(writer, protocol, variables, updateBuildNumber);
         writer($"Outputting variables to '{this.file}' ... ");
         this.fileSystem.File.WriteAllLines(this.file, SetOutputVariables(variables));
     }
