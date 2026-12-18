@@ -8,6 +8,61 @@ namespace GitVersion.Tests.IntegrationTests;
 [Parallelizable(ParallelScope.All)]
 public class PreventIncrementOfMergedBranchScenarios
 {
+    [Test]
+    public void SkipsVisitedHistoricalSourceBeforeChoosingClosestBranch()
+    {
+        var configuration = GitFlowConfigurationBuilder.New
+            .WithBranch("main", b => b.WithIncrement(IncrementStrategy.Patch).WithPreventIncrementOfMergedBranch(true))
+            .WithBranch("develop", b => b.WithIncrement(IncrementStrategy.Minor))
+            .WithBranch("feature", b => b.WithIncrement(IncrementStrategy.Inherit).WithSourceBranches("feature", "develop"))
+            .Build();
+
+        using var fixture = new EmptyRepositoryFixture("main");
+        fixture.MakeATaggedCommit("1.0.0");
+        fixture.BranchTo("develop");
+        fixture.MakeACommit();
+        fixture.BranchTo("feature/foo");
+        fixture.MakeACommit();
+        fixture.BranchTo("feature/bar");
+        fixture.MakeACommit();
+        fixture.Checkout("feature/foo");
+        fixture.MakeACommit();
+        fixture.Checkout("feature/bar");
+        fixture.MergeTo("main", removeBranchAfterMerging: true);
+
+        fixture.AssertFullSemver("1.1.0-4", configuration);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void DoesNotReapplySourceDirectiveCoveredByTargetTag(bool nestedMerge)
+    {
+        var configuration = GitFlowConfigurationBuilder.New
+            .WithBranch("main", b => b
+                .WithLabel("beta").WithIncrement(IncrementStrategy.Patch).WithPreventIncrementOfMergedBranch(true))
+            .WithBranch("feature", b => b
+                .WithLabel("rc").WithIncrement(IncrementStrategy.Patch).WithPreventIncrementWhenBranchMerged(false)
+                .WithIsMainBranch(nestedMerge).WithTrackMergeMessage(true))
+            .Build();
+
+        using var fixture = new EmptyRepositoryFixture("main");
+        fixture.MakeATaggedCommit("1.0.0");
+        fixture.BranchTo("feature/foo");
+        if (nestedMerge)
+        {
+            fixture.BranchTo("hotfix/bar");
+        }
+        fixture.MakeACommit("+semver: major");
+        if (nestedMerge)
+        {
+            fixture.MergeTo("feature/foo");
+        }
+        fixture.ApplyTag("1.1.0-beta.1");
+        fixture.MakeACommit();
+        fixture.MergeTo("main", removeBranchAfterMerging: !nestedMerge);
+        fixture.AssertFullSemver("1.1.0-beta.3", configuration);
+    }
+
     [TestCase(false, false, "1.1.0-2")]
     [TestCase(false, true, "1.0.1-2")]
     [TestCase(true, false, "1.1.0-2")]

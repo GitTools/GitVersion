@@ -116,7 +116,7 @@ public class ShaLabelScenarios : TestBase
         var label = "ci-sha" + (placeholder == "Sha" ? currentSha : currentSha[..7]);
         fixture.Repository.Tags.Add($"0.9.0-{label}.1", sourceSha);
 
-        IGitVersionConfiguration Configuration(string sourceLabel) => GitFlowConfigurationBuilder.New
+        static IGitVersionConfiguration Configuration(string sourceLabel) => GitFlowConfigurationBuilder.New
             .WithBranch("main", b => b
                 .WithIncrement(IncrementStrategy.Patch)
                 .WithPreventIncrementOfMergedBranch(true))

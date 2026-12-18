@@ -16,14 +16,12 @@ internal class IncrementStrategyFinder(
     private static readonly IReadOnlySet<string> NothingExcluded = new HashSet<string>(StringComparer.Ordinal);
 
     private readonly Dictionary<CommitIncrementCacheKey, CommitMessageIncrement?> commitIncrementCache = [];
-    private readonly Dictionary<(string Commit, bool IsMergedTipBaseVersionSource, EffectiveConfiguration Target),
-        MergedBranchIncrement[]> mergedBranchIncrementCache = [];
+    private readonly Dictionary<string, (ICommit? MergeBase, EffectiveConfiguration[] Sources)> mergeSourceCache = [];
     private readonly Dictionary<(string Branch, string? Tip), EffectiveConfiguration[]> effectiveConfigurationCache = [];
     private readonly Dictionary<string, HashSet<string>> firstParentHistoryCache = [];
     private readonly Dictionary<TaggedCommits, IReadOnlySet<string>> targetShasCache = [];
     private readonly Dictionary<VersionBumpResetScan, bool> versionBumpResetCache = [];
     private readonly Dictionary<(string Commit, EffectiveConfiguration Target), bool> compatibleMainBranchHistoryCache = [];
-    private readonly Dictionary<string, HashSet<string>> reachableCommitCache = [];
 
     private readonly Lazy<GitVersionContext> contextLazy = contextLazy.NotNull();
     private readonly IRepositoryStore repositoryStore = repositoryStore.NotNull();
@@ -92,7 +90,8 @@ internal class IncrementStrategyFinder(
 
     private IEnumerable<CommitMessageIncrement> GetIncrementsFromCommitHistory(
         ICommit currentCommit, ICommit? baseVersionSource, bool shouldIncrement,
-        EffectiveConfiguration targetConfiguration, string? targetLabel, CommitMessageIncrement targetIncrement)
+        EffectiveConfiguration targetConfiguration, string? targetLabel, CommitMessageIncrement targetIncrement,
+        IReadOnlySet<string>? parentHistory = null)
     {
         var commitLog = this.repositoryStore
             .GetCommitLog(baseVersionSource, currentCommit, targetConfiguration.Ignore);
@@ -113,6 +112,10 @@ internal class IncrementStrategyFinder(
                 targetLabel)
             .Select(commit => commit.Sha)
             .ToHashSet();
+        if (parentHistory is not null)
+        {
+            targetCommitHistory.IntersectWith(parentHistory);
+        }
         var commitOrder = commitLog
             .Select((commit, index) => (commit.Sha, Index: index))
             .ToDictionary(item => item.Sha, item => item.Index);
@@ -152,7 +155,7 @@ internal class IncrementStrategyFinder(
             }
 
             var sourceIncrements = GetMergedBranchIncrements(
-                entry.Commit, mergedBranch, baseVersionSource, targetConfiguration);
+                entry.Commit, mergedBranch, baseVersionSource, targetConfiguration, targetCommitHistory);
             if (sourceIncrements.Length != 0)
             {
                 yield return ConsolidateMergedBranchIncrements(
@@ -171,15 +174,18 @@ internal class IncrementStrategyFinder(
         ICommit currentCommit, ICommit? baseVersionSource, EffectiveConfiguration targetConfiguration,
         IReadOnlySet<string> includedCommits)
     {
-        var commitsReachableFromBase = GetReachableCommitShas(baseVersionSource);
         for (ICommit? commit = currentCommit; commit is not null; commit = commit.Parents.FirstOrDefault())
         {
-            if (commitsReachableFromBase.Contains(commit.Sha))
+            var isCommitIncluded = includedCommits.Contains(commit.Sha);
+            // Without ignore rules the log already excludes exactly the base and its ancestors.
+            // An ignored commit can be on either side of that boundary.
+            if (!isCommitIncluded && baseVersionSource is not null
+                && (targetConfiguration.Ignore.IsEmpty || commit.Equals(baseVersionSource)
+                    || commit.Equals(this.repositoryStore.FindMergeBase(commit, baseVersionSource))))
             {
                 yield break;
             }
 
-            var isCommitIncluded = includedCommits.Contains(commit.Sha);
             ReferenceName? mergedBranch = null;
             if (isCommitIncluded
                 && commit.IsMergeCommit
@@ -212,36 +218,6 @@ internal class IncrementStrategyFinder(
         }
     }
 
-    private HashSet<string> GetReachableCommitShas(ICommit? commit)
-    {
-        if (commit is null)
-        {
-            return [];
-        }
-
-        return this.reachableCommitCache.GetOrAdd(commit.Sha, () =>
-        {
-            HashSet<string> result = [];
-            var pending = new Stack<ICommit>();
-            pending.Push(commit);
-
-            while (pending.TryPop(out var current))
-            {
-                if (!result.Add(current.Sha))
-                {
-                    continue;
-                }
-
-                foreach (var parent in current.Parents)
-                {
-                    pending.Push(parent);
-                }
-            }
-
-            return result;
-        });
-    }
-
     private CommitMessageIncrement GetTargetIncrement(
         IEnumerable<ICommit> targetCommits, IReadOnlySet<string> targetCommitHistory,
         IReadOnlyDictionary<string, int> commitOrder,
@@ -259,24 +235,25 @@ internal class IncrementStrategyFinder(
 
     private MergedBranchIncrement[] GetMergedBranchIncrements(
         ICommit mergeCommit, ReferenceName mergedBranch, ICommit? baseVersionSource,
-        EffectiveConfiguration targetConfiguration) =>
-        this.mergedBranchIncrementCache.GetOrAdd(
-            (mergeCommit.Sha, mergeCommit.Parents[1].Equals(baseVersionSource), targetConfiguration), () =>
-            {
-                var sourceBranchConfiguration = Context.Configuration.GetBranchConfiguration(mergedBranch);
-                var mergeBase = this.repositoryStore.FindMergeBase(
-                    mergeCommit.Parents[0], mergeCommit.Parents[1]);
+        EffectiveConfiguration targetConfiguration, IReadOnlySet<string> targetCommitHistory)
+    {
+        // Only the merge base and source configurations are independent of the target's eligible history.
+        var (mergeBase, sources) = this.mergeSourceCache.GetOrAdd(mergeCommit.Sha, () =>
+        {
+            var configuration = Context.Configuration.GetBranchConfiguration(mergedBranch);
+            return (this.repositoryStore.FindMergeBase(mergeCommit.Parents[0], mergeCommit.Parents[1]),
+                GetSourceConfigurations(mergedBranch, mergeCommit.Parents[1], configuration).ToArray());
+        });
 
-                return [.. GetSourceConfigurations(
-                        mergedBranch, mergeCommit.Parents[1], sourceBranchConfiguration)
-                    .Select(sourceConfiguration => GetMergedBranchIncrement(
-                        mergeCommit.Parents[1], mergedBranch, baseVersionSource, mergeBase,
-                        sourceConfiguration, targetConfiguration))];
-            });
+        return [.. sources.Select(source => GetMergedBranchIncrement(
+            mergeCommit.Parents[1], mergedBranch, baseVersionSource, mergeBase,
+            source, targetConfiguration, targetCommitHistory))];
+    }
 
     private MergedBranchIncrement GetMergedBranchIncrement(
         ICommit mergedBranchTip, ReferenceName mergedBranch, ICommit? baseVersionSource, ICommit? mergeBase,
-        EffectiveConfiguration sourceConfiguration, EffectiveConfiguration targetConfiguration)
+        EffectiveConfiguration sourceConfiguration, EffectiveConfiguration targetConfiguration,
+        IReadOnlySet<string> targetCommitHistory)
     {
         var sourceLabel = sourceConfiguration.GetBranchSpecificLabel(
             mergedBranch, null, this.environment, Context.CurrentCommit);
@@ -289,7 +266,8 @@ internal class IncrementStrategyFinder(
             baseVersionSource: mergeBase,
             shouldIncrement: shouldIncrement,
             configuration: sourceConfiguration,
-            label: sourceLabel
+            label: sourceLabel,
+            includedCommits: targetCommitHistory
         );
 
         if (sourceConfiguration.TrackMergeMessage
@@ -298,7 +276,7 @@ internal class IncrementStrategyFinder(
             sourceIncrement = ConsolidateIncrements(
                 GetIncrementsFromCommitHistory(
                     mergedBranchTip, mergeBase, shouldIncrement,
-                    sourceConfiguration, sourceLabel, sourceIncrement),
+                    sourceConfiguration, sourceLabel, sourceIncrement, targetCommitHistory),
                 sourceIncrement);
         }
 
@@ -437,7 +415,7 @@ internal class IncrementStrategyFinder(
         }
 
         var sources = FindClosestSourceBranches(
-                tip, branchConfiguration, Context.Configuration, this.repositoryStore)
+                tip, branchConfiguration, Context.Configuration, this.repositoryStore, traversedBranches)
             .ToArray();
         if (sources.Length == 0)
         {
@@ -462,9 +440,11 @@ internal class IncrementStrategyFinder(
 
     private IEnumerable<HistoricalSourceBranch> FindClosestSourceBranches(
         ICommit mergedBranchTip, IBranchConfiguration mergedBranchConfiguration,
-        IGitVersionConfiguration configuration, IRepositoryStore repositoryStore)
+        IGitVersionConfiguration configuration, IRepositoryStore repositoryStore,
+        IReadOnlySet<string>? traversedBranches = null)
     {
         var candidates = repositoryStore.Branches
+            .Where(branch => traversedBranches?.Contains(branch.Name.WithoutOrigin) != true)
             .Where(branch => (!configuration.Ignore.IsBranchIgnored(branch.Name)
                     || IsCurrentOrCompatibleMainBranch(branch))
                 && IsConfiguredSourceBranch(branch, mergedBranchConfiguration, configuration));
