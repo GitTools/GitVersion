@@ -71,6 +71,8 @@ updates:
         exclude-patterns:
           - "Microsoft.*"
           - "System.*"
+          # Roslynator updates belong only to the family group above.
+          - "Roslynator.*"
     # Central Package Management: all versions live in the Directory.Packages.props
     # at each of these roots, so Dependabot only needs to scan the roots.
     directories:
