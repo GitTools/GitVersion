@@ -1,6 +1,5 @@
 using System.IO.Abstractions;
 using GitVersion.Configuration;
-using GitVersion.Extensions;
 using SharpYaml;
 
 namespace GitVersion;
@@ -23,7 +22,7 @@ internal sealed class ConfigurationValidationExecutor(
         {
             version = ConfigurationVersionSelector.ResolveName();
             ValidateInvocation(options);
-            file = SelectFile(options);
+            file = locator.SelectFile(fileSystem, options.WorkingDirectory, info.ConfigurationFile);
             ValidateFile(file, info.ValidationOverrides);
 
         }
@@ -65,21 +64,6 @@ internal sealed class ConfigurationValidationExecutor(
         {
             throw new ConfigurationValidationException("GVCONFIG_FILE", "", "The selected directory does not exist.");
         }
-    }
-
-    private string? SelectFile(GitVersionOptions options)
-    {
-        if (options.ConfigurationInfo.ConfigurationFile is { } explicitFile)
-        {
-            return fileSystem.Path.GetFullPath(explicitFile, options.WorkingDirectory);
-        }
-
-        var root = fileSystem.FindGitDir(options.WorkingDirectory)?.WorkingTreeDirectory;
-        if (root is not null)
-        {
-            locator.Verify(options.WorkingDirectory, root);
-        }
-        return locator.GetConfigurationFile(options.WorkingDirectory) ?? locator.GetConfigurationFile(root);
     }
 
     private void ValidateFile(string? file, string[] overrides)

@@ -122,6 +122,90 @@ GitVersion [path]
                     GitVersion to not calculate your version as expected.
 ```
 
+## Create configuration
+
+Run `gitversion config init` in a terminal and select a setup mode.
+See [Create and edit configuration][wizard] for the interactive walkthrough,
+version previews and scripted examples.
+
+| Mode | What you can change |
+| --- | --- |
+| **Quick** | Choose a workflow and keep its defaults. |
+| **Guided** | Customize the tag prefix, next version, deployment mode, main branch increment, feature label, commit message incrementing and CI build number. |
+| **Advanced** | Browse all v7 settings under `calculation` and `output`, including branch rules, ignore filters and merge message formats. |
+
+All modes show defaults for the selected workflow. Guided and Advanced show the
+inherited value and your override when you open a setting. Choose **Use inherited
+value** to remove an override. **Set null** writes an explicit null where supported.
+
+For example, to change how feature branches are labeled, choose **Advanced**,
+select a workflow, then choose **calculation**, **branches**, **Edit feature**
+and **label**. Enter a value such as `preview-{BranchName}`. Choose **Back** to
+return to the section list, then **Continue** to validate your settings.
+Use **Search** to filter settings, **Add entry** to define a branch or merge
+format and **Edit list** to manage individual values. You can also enter lists
+as single-line YAML, for example `[main, develop]` or `['^docs/', '^tests/']`.
+
+Choose a destination and review the exact YAML before creating the file or
+printing it. Only the workflow and explicit overrides are saved. **Back** lets
+you revise an answer. Each mode and workflow keeps its own draft during the
+session. **Cancel** exits without writing. At text prompts, type `:back` or
+`:cancel`. The wizard offers `GitVersion.yml` when no configuration exists
+in the selected directory or the repository root. If the root already has a
+configuration, choose **Print to stdout** or use a custom filename such as
+`--output candidate.yml`. This keeps automatic discovery unambiguous. The same
+check applies to scripted writes, even with `--force`.
+
+For scripts and redirected streams, specify the workflow explicitly. Choose
+`GitFlow/v1`, `GitHubFlow/v1` or `TrunkBased/preview1` (preview).
+
+```shell
+gitversion config init --workflow GitHubFlow/v1
+gitversion config init --workflow GitHubFlow/v1 --output GitVersion.yml
+```
+
+Repeat `--set path=value` to persist settings alongside the workflow, for example
+`gitversion config init --workflow GitFlow/v1 --set calculation.tag-prefix=release-`.
+
+The first command above prints YAML to stdout. The second writes a file and fails if
+it exists. Add `--force` only when you intend to replace the entire file,
+including any comments and custom settings.
+
+## Edit configuration
+
+Run `gitversion config edit` in a terminal to change an existing v7 file.
+The command uses the same discovery rules as `config validate`, including
+the current worktree root. Use `--config` to select a specific file.
+
+```shell
+gitversion config edit
+gitversion config edit --target-path ../my-worktree
+gitversion config edit --config candidate.yml
+```
+
+Choose **Guided** or **Advanced** to edit the current workflow's settings.
+Both modes share a draft. **Use inherited value** removes just the selected
+override. Other explicit settings stay in the file, including values equal to
+workflow defaults. **Switch workflow** keeps explicit overrides. An omitted
+workflow stays omitted unless you choose a new one.
+
+Choose **Continue** to preview the YAML. Review the diff, inspect effective
+settings or calculate the version at HEAD. **Save** atomically replaces the
+original file. **Save as** creates a new file. **Print to stdout** leaves
+the source untouched. **Back** resumes editing. Unchanged settings retain
+their formatting and comments. See [save behavior][wizard] for details.
+
+For scripts, supply `--set`, `--unset` or `--workflow`. By default the result
+goes to stdout. Select `--output` to create a new file or `--in-place` to
+replace the input after validation.
+
+```shell
+gitversion config edit --set calculation.tag-prefix=release-
+gitversion config edit --workflow GitHubFlow/v1 --output candidate.yml
+gitversion config edit --config candidate.yml --set output.update-build-number=false --in-place
+gitversion config edit --config candidate.yml --unset output.update-build-number --in-place
+```
+
 ## Validate configuration
 
 Validate a candidate with the established v7 POSIX CLI before inspecting effective settings:
@@ -382,3 +466,5 @@ Will use only major and minor version numbers for assembly version. Assembly bui
 [telemetry]: /docs/usage/cli/telemetry
 
 [telemetry-policy]: /docs/usage/cli/telemetry-policy
+
+[wizard]: /docs/usage/cli/configuration-wizard
