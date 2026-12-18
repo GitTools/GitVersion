@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <Description>Calculate GitVersion variables in process from a local Git working tree.</Description>
+        <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);PackGitVersionAdapters</TargetsForTfmSpecificBuildOutput>
+    </PropertyGroup>
+    <ItemGroup>
+        <ProjectReference Include="../GitVersion.Core/GitVersion.Core.csproj" />
+        <ProjectReference Include="../GitVersion.Configuration/GitVersion.Configuration.csproj" PrivateAssets="all" />
+        <ProjectReference Include="../GitVersion.Git.Managed/GitVersion.Git.Managed.csproj" PrivateAssets="all" />
+        <PackageReference Include="SharpYaml" />
+    </ItemGroup>
+
+    <!-- The adapters have no standalone NuGet packages. Ship them alongside the facade. -->
+    <Target Name="PackGitVersionAdapters" DependsOnTargets="ResolveReferences">
+        <ItemGroup>
+            <BuildOutputInPackage Include="@(ReferenceCopyLocalPaths)"
+                                  Condition="'%(Filename)' == 'GitVersion.Configuration' or '%(Filename)' == 'GitVersion.Git.Managed'" />
+        </ItemGroup>
+    </Target>
+</Project>

@@ -8,6 +8,11 @@ namespace GitVersion;
 // branch names the checkout's context; it must never become a target selector.
 internal sealed class BranchResolver
 {
+    // Library callers use HEAD regardless of the host build environment.
+    internal static BranchResolver Head { get; } = new();
+
+    private BranchResolver() { }
+
     public BranchResolver(IOptions<GitVersionOptions> options, IEnvironment environment, ICurrentBuildAgent buildAgent)
     {
         var repository = options.Value.RepositoryInfo;

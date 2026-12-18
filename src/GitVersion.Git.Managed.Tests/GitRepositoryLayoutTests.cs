@@ -6,6 +6,16 @@ namespace GitVersion.Git.Managed.Tests;
 public class GitRepositoryLayoutTests
 {
     [Test]
+    public void OpeningRepositoryPreservesFileSystemRoot()
+    {
+        var root = Path.GetPathRoot(SysEnv.CurrentDirectory).ShouldNotBeNull();
+        ManagedGitRepository.TrimDirectorySeparators(root).ShouldBe(root);
+        var nested = Path.Combine(root, "nested", ".git");
+        ManagedGitRepository.TrimDirectorySeparators(nested + Path.DirectorySeparatorChar + Path.DirectorySeparatorChar)
+            .ShouldBe(nested);
+    }
+
+    [Test]
     public void DiscoversARepositoryFromItsRootAndFromANestedDirectory()
     {
         using var repository = new GitTestRepository();

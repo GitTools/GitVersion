@@ -38,6 +38,8 @@
   <Project Path="GitVersion.App/GitVersion.App.csproj" />
   <Project Path="GitVersion.Core.Tests/GitVersion.Core.Tests.csproj" />
   <Project Path="GitVersion.Core/GitVersion.Core.csproj" />
+  <Project Path="GitVersion.Lib.Tests/GitVersion.Lib.Tests.csproj" />
+  <Project Path="GitVersion.Lib/GitVersion.Lib.csproj" />
   <Project Path="GitVersion.MsBuild.Tests/GitVersion.MsBuild.Tests.csproj" />
   <Project Path="GitVersion.MsBuild/GitVersion.MsBuild.csproj" />
 </Solution>

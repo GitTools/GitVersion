@@ -232,6 +232,15 @@ public sealed class DocsInputs(string repositoryRoot, Action<string> log)
             .OrderBy(p => p.Contains(edition.Framework!, StringComparison.Ordinal) ? 0 : 1).FirstOrDefault()
             ?? throw new InvalidOperationException($"GitVersion.Core {version} is missing XML documentation.");
         File.Copy(xml, Path.Combine(assemblies, "GitVersion.Core.xml"), true);
+        // Older releases predate the standalone library package.
+        if (File.Exists(Path.Combine(contentRoot, "src", "GitVersion.Lib", "GitVersion.Lib.csproj")))
+        {
+            var library = await Package("gitversion.lib", version, packages);
+            foreach (var file in new[] { "GitVersion.Lib.dll", "GitVersion.Lib.xml" })
+            {
+                File.Copy(Path.Combine(library, "lib", framework, file), Path.Combine(assemblies, file), true);
+            }
+        }
         DocsApi.Prepare(contentRoot, assemblies);
         using var dependencies = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(assemblies, "gitversion.deps.json")));
         return new(edition, version, sha, contentRoot, assemblies, [.. packages],

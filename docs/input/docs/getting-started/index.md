@@ -7,6 +7,12 @@ GitVersion reads your Git history and configuration to produce version variables
 
 Working with a coding agent? Use [AI-agent onboarding][ai-agent-onboarding] to choose a v7 installation and verify configuration against your repository's history, with v6 as an optional path.
 
+Choose how you want to use GitVersion.
+
+- **Command line** — follow the steps below to print version variables in a terminal or script.
+- **[MSBuild][msbuild]** — add `GitVersion.MsBuild` to set version properties during a .NET build.
+- **[C# library][library]** — add `GitVersion.Lib` to a .NET 10 or .NET 11 project and call `GitVersionCalculator.Calculate` to read version variables directly from a local checkout.
+
 ## 1. Prepare your environment
 
 For the v7 .NET tool, use the .NET 10 SDK. See [installation options][installation-options] for supported platforms and alternatives.
@@ -74,6 +80,10 @@ dotnet-gitversion --show-config
 - [Set up CI][set-up-ci].
 - [Understand the calculation][understand-the-calculation].
 - [Diagnose unexpected results][diagnose-unexpected-results].
+
+[msbuild]: /docs/usage/msbuild
+
+[library]: /docs/usage/library
 
 [installation-options]: /docs/usage/cli/installation
 

@@ -75,11 +75,13 @@ line from `discoverFromMajor` (7) onward. Drafts and prereleases are excluded.
 Each edition resolves to the latest stable patch in its minor line. Editions
 are sorted numerically, newest first, without a Current or Latest entry.
 Root pages redirect to the same path in the highest edition, preserving query
-strings and anchors. The explicit 7.0 development entry keeps 7.0 visible and
-default before its stable release: prose comes from this checkout and API docs
-from freshly built App and MsBuild assemblies. Once a stable 7.0 release exists,
-the resolver automatically switches that entry to release inputs. The selector
-always shows its numeric label, 7.0. A build uses one resolved patch throughout.
+strings and anchors. For a local preview of an unreleased minor version,
+add a development entry for that version in `docs/versions.json`. This makes
+it the default if it is the highest edition. Development editions use the
+current checkout for prose and build GitVersion.App, GitVersion.MsBuild and
+GitVersion.Lib for the API reference. Once a stable patch exists, the resolver
+uses tagged prose and published assemblies for that edition. It includes the
+matching GitVersion.Lib package when the tag contains the library project.
 Exact inputs are recorded in `artifacts/docs/inputs.json`; the site exposes a
 portable `build-inputs.json` receipt. Package archives and source snapshots are
 cached under `artifacts/docs/cache`, verified by checksum, and downloaded again

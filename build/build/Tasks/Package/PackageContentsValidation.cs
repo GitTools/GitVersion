@@ -4,15 +4,16 @@ namespace Build.Tasks;
 
 internal static class PackageContentsValidation
 {
-    public static void ValidatePackages(IEnumerable<string> toolPackages, IEnumerable<string> msBuildPackages)
+    public static void ValidatePackages(IEnumerable<string> toolPackages, IEnumerable<string> msBuildPackages, IEnumerable<string> libraryPackages)
     {
         var tools = toolPackages.ToArray();
         var msBuild = msBuildPackages.ToArray();
-        if (tools.Length == 0 || msBuild.Length == 0)
+        var libraries = libraryPackages.ToArray();
+        if (tools.Length == 0 || msBuild.Length == 0 || libraries.Length == 0)
         {
-            throw new CakeException("Expected both GitVersion.Tool and GitVersion.MsBuild NuGet packages for validation.");
+            throw new CakeException("Expected GitVersion.Tool, GitVersion.MsBuild and GitVersion.Lib NuGet packages for validation.");
         }
-        foreach (var package in tools.Concat(msBuild))
+        foreach (var package in tools.Concat(msBuild).Concat(libraries))
         {
             Validate(package);
         }

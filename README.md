@@ -13,6 +13,7 @@ works out the [Semantic Version][semver] of the commit being built.
 | **GitVersion.Portable**    | [![Chocolatey][choco-badge]][choco]                                |
 | **GitVersion.Tool**        | [![NuGet][gvgt-badge]][gvgt]                                       |
 | **GitVersion.MsBuild**     | [![NuGet][gvt-badge]][gvt]                                         |
+| **GitVersion.Lib**         | [![NuGet][gvl-badge]][gvl]                                         |
 | **Homebrew**               | [![homebrew][brew-badge]][brew]                                    |
 | **Winget**                 | [![winget][winget-badge]][winget]                                  |
 | **Azure Pipeline Task**    | [![Azure Pipeline Task][az-pipeline-task-badge]][az-pipeline-task] |
@@ -22,6 +23,20 @@ works out the [Semantic Version][semver] of the commit being built.
 ## Compatibility
 
 GitVersion works on Windows, Linux, and Mac.
+
+## Calculate a version in C#
+
+Add the `GitVersion.Lib` NuGet package to a .NET 10 or .NET 11 project.
+Run this code inside a Git working tree with full history.
+
+```csharp
+using GitVersion.Lib;
+
+var version = GitVersionCalculator.Calculate(Directory.GetCurrentDirectory());
+Console.WriteLine(version.FullSemVer);
+```
+
+The [library guide][library] covers configuration, error handling and Cake integration.
 
 ## Telemetry
 
@@ -82,6 +97,12 @@ from The Noun Project.
 [choco]: https://chocolatey.org/packages/GitVersion.Portable
 
 [choco-badge]: https://img.shields.io/chocolatey/v/gitversion.portable.svg?logo=nuget
+
+[library]: docs/input/docs/usage/library.md
+
+[gvl]: https://www.nuget.org/packages/GitVersion.Lib
+
+[gvl-badge]: https://img.shields.io/nuget/v/GitVersion.Lib.svg?logo=nuget
 
 [gvt]: https://www.nuget.org/packages/GitVersion.MsBuild
 
