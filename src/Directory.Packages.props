@@ -45,7 +45,7 @@
     <PackageVersion Include="Microsoft.Win32.Registry" Version="6.0.0-preview.5.21301.5" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
     <PackageVersion Include="NUnit" Version="5.0.0" />
-    <PackageVersion Include="NUnit.Analyzers" Version="4.15.0" />
+    <PackageVersion Include="NUnit.Analyzers" Version="4.16.0" />
     <PackageVersion Include="NUnit3TestAdapter" Version="6.4.0" />
     <PackageVersion Include="NuGet.Frameworks" Version="8.0.1" />
     <PackageVersion Include="SharpYaml" Version="3.18.0" />
