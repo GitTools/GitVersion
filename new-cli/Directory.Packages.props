@@ -29,7 +29,7 @@
     <PackageVersion Include="Roslynator.Analyzers" Version="5.1.0" />
     <PackageVersion Include="Roslynator.Formatting.Analyzers" Version="5.1.0" />
     <!-- specific packages -->
-    <PackageVersion Include="Scriban" Version="7.6.2" />
+    <PackageVersion Include="Scriban" Version="7.7.0" />
     <PackageVersion Include="Serilog.Extensions.Logging" Version="11.0.1" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />
     <PackageVersion Include="Serilog.Sinks.File" Version="8.0.0" />
