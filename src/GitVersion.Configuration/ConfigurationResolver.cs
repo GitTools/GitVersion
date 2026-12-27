@@ -23,7 +23,7 @@ internal sealed class ConfigurationResolver(IConfigurationSerializer serializer)
 
         var workflow = GetWorkflow(file, runtime);
 
-        IConfigurationBuilder builder = workflow is null ? GitFlowConfigurationBuilder.New : ConfigurationBuilder.New;
+        IConfigurationBuilder builder = ConfigurationBuilder.New;
         var workflowDocument = ResolveWorkflow(workflow);
         foreach (var item in new[] { workflowDocument, file, runtime }.OfType<IReadOnlyDictionary<object, object?>>())
         {
@@ -51,7 +51,7 @@ internal sealed class ConfigurationResolver(IConfigurationSerializer serializer)
     {
         if (workflow is { Length: > 0 } && string.IsNullOrWhiteSpace(workflow))
         {
-            throw new ConfigurationValidationException("GVCONFIG_WORKFLOW", "workflow", "Expected an embedded workflow name, an empty string for no workflow, or null for default configuration.");
+            throw new ConfigurationValidationException("GVCONFIG_WORKFLOW", "workflow", "Expected an embedded workflow name, or an empty/null value for no embedded workflow.");
         }
         try
         {

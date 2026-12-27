@@ -63,6 +63,7 @@ public class ConfigurationProviderTests : TestBase
     public void ResolvesEquivalentV6AndV7Configuration()
     {
         const string v6 = """
+                          workflow: GitFlow/v1
                           tag-prefix: custom-
                           update-build-number: false
                           branches:
@@ -71,6 +72,7 @@ public class ConfigurationProviderTests : TestBase
                               pre-release-weight: 42
                           """;
         const string v7 = """
+                          workflow: GitFlow/v1
                           calculation:
                             tag-prefix: custom-
                             branches:
@@ -142,8 +144,9 @@ public class ConfigurationProviderTests : TestBase
     [Test]
     public void OverwritesDefaultsWithProvidedConfig()
     {
-        var defaultConfiguration = this.configurationProvider.ProvideForDirectory(this.repoPath);
+        var defaultConfiguration = GitFlowConfigurationBuilder.New.Build();
         const string text = """
+                            workflow: GitFlow/v1
                             next-version: 2.0.0
                             branches:
                                 develop:
@@ -184,6 +187,7 @@ public class ConfigurationProviderTests : TestBase
     {
         const string text =
             """
+            workflow: GitFlow/v1
             next-version: 2.0.0
             branches:
                 release:
@@ -242,6 +246,7 @@ public class ConfigurationProviderTests : TestBase
     public void SourceBranchesValidationShouldSucceedForWellKnownBranches(string wellKnownBranchKey)
     {
         var text = $"""
+                    workflow: GitFlow/v1
                     branches:
                         bug:
                             regex: 'bug[\/-]'
@@ -380,6 +385,7 @@ public class ConfigurationProviderTests : TestBase
     public void CanReadBranchSpecificCustomVersionFormat()
     {
         const string text = """
+                            workflow: GitFlow/v1
                             custom-version-format: '{SemVer}'
                             branches:
                               feature:
@@ -414,14 +420,14 @@ public class ConfigurationProviderTests : TestBase
         const string text = "";
         using var _ = this.fileSystem.SetupConfigFile(path: this.repoPath, text: text);
         var configuration = this.configurationProvider.ProvideForDirectory(this.repoPath);
-        configuration.AssemblyVersioningScheme.ShouldBe(AssemblyVersioningScheme.MajorMinorPatch);
-        configuration.AssemblyFileVersioningScheme.ShouldBe(AssemblyFileVersioningScheme.MajorMinorPatch);
-        configuration.AssemblyInformationalFormat.ShouldBe(null);
-        configuration.CustomVersionFormat.ShouldBe(null);
-        configuration.Branches["develop"].Label.ShouldBe("alpha");
-        configuration.Branches["release"].Label.ShouldBe("beta");
-        configuration.TagPrefixPattern.ShouldBe(RegexPatterns.Configuration.DefaultTagPrefixRegexPattern);
-        configuration.NextVersion.ShouldBe(null);
+        var expected = ConfigurationBuilder.New.Build();
+        configuration.AssemblyVersioningScheme.ShouldBe(expected.AssemblyVersioningScheme);
+        configuration.AssemblyFileVersioningScheme.ShouldBe(expected.AssemblyFileVersioningScheme);
+        configuration.AssemblyInformationalFormat.ShouldBe(expected.AssemblyInformationalFormat);
+        configuration.CustomVersionFormat.ShouldBe(expected.CustomVersionFormat);
+        configuration.Branches.ShouldBeEmpty();
+        configuration.TagPrefixPattern.ShouldBe(expected.TagPrefixPattern);
+        configuration.NextVersion.ShouldBe(expected.NextVersion);
     }
 
     [Test]
@@ -532,6 +538,7 @@ public class ConfigurationProviderTests : TestBase
     public void ShouldUseSpecifiedSourceBranchesForDevelop()
     {
         const string text = """
+                            workflow: GitFlow/v1
                             next-version: 2.0.0
                             branches:
                                 develop:
@@ -549,6 +556,7 @@ public class ConfigurationProviderTests : TestBase
     public void ShouldUseDefaultSourceBranchesWhenNotSpecifiedForDevelop()
     {
         const string text = """
+                            workflow: GitFlow/v1
                             next-version: 2.0.0
                             branches:
                                 develop:
@@ -565,6 +573,7 @@ public class ConfigurationProviderTests : TestBase
     public void ShouldUseSpecifiedSourceBranchesForFeature()
     {
         const string text = """
+                            workflow: GitFlow/v1
                             next-version: 2.0.0
                             branches:
                                 feature:
@@ -582,6 +591,7 @@ public class ConfigurationProviderTests : TestBase
     public void ShouldUseDefaultSourceBranchesWhenNotSpecifiedForFeature()
     {
         const string text = """
+                            workflow: GitFlow/v1
                             next-version: 2.0.0
                             branches:
                                 feature:
@@ -599,6 +609,7 @@ public class ConfigurationProviderTests : TestBase
     public void ShouldNotOverrideAnythingWhenOverrideConfigIsEmpty()
     {
         const string text = """
+                            workflow: GitFlow/v1
                             next-version: 1.2.3
                             tag-prefix: custom-tag-prefix-from-yml
                             """;

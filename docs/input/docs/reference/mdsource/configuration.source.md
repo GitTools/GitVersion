@@ -189,6 +189,15 @@ The following supported workflow configurations are available in GitVersion and 
 * GitHubFlow (GitHubFlow/v1)
 * [TrunkBased][trunk-based-guide] (`TrunkBased/preview1`, experimental preview; [worked examples][worked-examples])
 
+`workflow` must be selected explicitly. If `workflow` is omitted, `null`, or empty,
+GitVersion does not apply an embedded workflow template and builds the configuration
+from scratch (the configuration model's ordinary defaults still apply). To keep the
+GitFlow defaults, set:
+
+```yaml
+workflow: GitFlow/v1
+```
+
 Example of using a `GitHubFlow` workflow with a different `tag-prefix`:
 
 ```yaml

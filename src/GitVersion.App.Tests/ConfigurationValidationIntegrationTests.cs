@@ -83,11 +83,15 @@ public class ConfigurationValidationIntegrationTests
         Snapshot(this.directory.FullName).ShouldBe(before);
     }
 
-    [TestCase("libgit2")]
-    [TestCase("managed")]
-    public void EmptyWorkflowProducesSuccessfulJsonEnvelope(string backend)
+    [TestCase("{}", "libgit2")]
+    [TestCase("{}", "managed")]
+    [TestCase("workflow: null", "libgit2")]
+    [TestCase("workflow: null", "managed")]
+    [TestCase("workflow: ''", "libgit2")]
+    [TestCase("workflow: ''", "managed")]
+    public void MissingOrEmptyWorkflowProducesSuccessfulJsonEnvelope(string text, string backend)
     {
-        var file = Write("workflow: ''");
+        var file = Write(text);
         var before = Snapshot(this.directory.FullName);
 
         var result = Execute("config validate --config candidate.yml --format json", backend: backend);
