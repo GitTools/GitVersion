@@ -21,6 +21,16 @@ public abstract class RepositoryFixtureBase : IDisposable
         Repository = repository.ShouldNotBeNull();
         Repository.Config.Set("user.name", "Test");
         Repository.Config.Set("user.email", "test@email.com");
+        WriteDefaultConfiguration();
+    }
+
+    private void WriteDefaultConfiguration()
+    {
+        var configPath = FileSystemHelper.Path.Combine(RepositoryPath, "GitVersion.yml");
+        if (!FileSystemHelper.File.Exists(configPath))
+        {
+            FileSystemHelper.File.WriteAllText(configPath, "workflow: GitFlow/v1\n");
+        }
     }
 
     public Repository Repository { get; }
