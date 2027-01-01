@@ -6,7 +6,7 @@ namespace GitVersion.Git;
 internal interface IGitCliExecutor
 {
     /// <summary>Runs <c>git</c> with the given arguments and returns the completed result without throwing on failure.</summary>
-    GitCliResult Execute(string? workingDirectory, IReadOnlyList<string> arguments);
+    GitCliResult Execute(string? workingDirectory, IReadOnlyList<string> arguments, string? standardInput = null);
 }
 
 /// <summary>The outcome of a single <c>git</c> invocation.</summary>
@@ -20,7 +20,7 @@ internal sealed class GitCliExecutor(ILogger<GitCliExecutor> logger) : IGitCliEx
     private readonly ILogger<GitCliExecutor> logger = logger.NotNull();
 
     /// <summary>Runs Git and captures UTF-8 stdout and stderr with normalized line endings and the exit code.</summary>
-    public GitCliResult Execute(string? workingDirectory, IReadOnlyList<string> arguments)
+    public GitCliResult Execute(string? workingDirectory, IReadOnlyList<string> arguments, string? standardInput = null)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -32,6 +32,12 @@ internal sealed class GitCliExecutor(ILogger<GitCliExecutor> logger) : IGitCliEx
             StandardErrorEncoding = Encoding.UTF8,
             CreateNoWindow = true
         };
+
+        if (standardInput != null)
+        {
+            startInfo.RedirectStandardInput = true;
+            startInfo.StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
 
         if (workingDirectory != null)
         {
@@ -106,6 +112,13 @@ internal sealed class GitCliExecutor(ILogger<GitCliExecutor> logger) : IGitCliEx
                 "The 'git' executable could not be started. Ensure Git is installed and available on the PATH.", ex);
         }
 
+        // Written while the output is read: git blocks on a full output pipe and then stops reading its input.
+        var writing = standardInput == null ? Task.CompletedTask : Task.Run(() =>
+        {
+            using var input = process.StandardInput;
+            input.Write(standardInput);
+        });
+
 #if NET11_0_OR_GREATER
         // Read both pipes together while retaining the line normalization of the event-based path.
         foreach (var line in process.ReadAllLines())
@@ -121,6 +134,15 @@ internal sealed class GitCliExecutor(ILogger<GitCliExecutor> logger) : IGitCliEx
         standardOutputClosed.Wait();
         standardErrorClosed.Wait();
 #endif
+
+        try
+        {
+            writing.GetAwaiter().GetResult();
+        }
+        catch (IOException) when (process.ExitCode != 0)
+        {
+            // Git ended before it read everything, its exit code and error output tell why.
+        }
 
         var result = new GitCliResult(process.ExitCode, standardOutput.ToString(), standardError.ToString());
         if (!result.IsSuccess)
