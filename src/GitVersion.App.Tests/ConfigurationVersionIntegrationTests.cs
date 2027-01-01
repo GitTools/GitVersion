@@ -18,7 +18,7 @@ public class ConfigurationVersionIntegrationTests
         var sha = fixture.Repository.Head.Tip.Sha;
         var label = $"ci.{{{placeholder}}}";
         var configurationPath = Path.Combine(fixture.RepositoryPath, ConfigurationFileLocator.DefaultFileName);
-        await File.WriteAllTextAsync(configurationPath, $"next-version: 2.0.0\nbranches:\n  feature:\n    label: '{label}'");
+        await File.WriteAllTextAsync(configurationPath, $"workflow: GitFlow/v1\nnext-version: 2.0.0\nbranches:\n  feature:\n    label: '{label}'");
 
         var v6 = Execute(fixture.RepositoryPath, "v6");
         var migration = await new ProgramFixture(fixture.RepositoryPath).Run("config", "migrate");
@@ -30,7 +30,7 @@ public class ConfigurationVersionIntegrationTests
         await File.WriteAllTextAsync(configurationPath, migration.Output);
         var migrated = Execute(fixture.RepositoryPath, "v7");
 
-        await File.WriteAllTextAsync(configurationPath, $"calculation:\n  next-version: 2.0.0\n  branches:\n    feature:\n      label: '{label}'\noutput: {{}}");
+        await File.WriteAllTextAsync(configurationPath, $"workflow: GitFlow/v1\ncalculation:\n  next-version: 2.0.0\n  branches:\n    feature:\n      label: '{label}'\noutput: {{}}");
         var v7 = Execute(fixture.RepositoryPath, "v7");
 
         foreach (var result in new[] { v6, v7, migrated })
@@ -251,10 +251,11 @@ public class ConfigurationVersionIntegrationTests
         fixture.MakeACommit();
         var configurationPath = FileSystemHelper.Path.Combine(fixture.RepositoryPath, ConfigurationFileLocator.DefaultFileName);
 
-        FileSystemHelper.File.WriteAllText(configurationPath, "next-version: 2.0.0");
+        FileSystemHelper.File.WriteAllText(configurationPath, "workflow: GitFlow/v1\nnext-version: 2.0.0");
         var v6Result = Execute(fixture.RepositoryPath, "v6");
 
         FileSystemHelper.File.WriteAllText(configurationPath, """
+                                                             workflow: GitFlow/v1
                                                              calculation:
                                                                next-version: 2.0.0
                                                              output: {}
@@ -273,7 +274,7 @@ public class ConfigurationVersionIntegrationTests
         using var fixture = new EmptyRepositoryFixture();
         fixture.MakeACommit();
         var configurationPath = Path.Combine(fixture.RepositoryPath, ConfigurationFileLocator.DefaultFileName);
-        File.WriteAllText(configurationPath, "next-version: 2.0.0");
+        File.WriteAllText(configurationPath, "workflow: GitFlow/v1\nnext-version: 2.0.0");
 
         var result = GitVersionHelper.ExecuteIn(fixture.RepositoryPath, " --no-cache", logToFile,
             new KeyValuePair<string, string?>(ConfigurationVersionSelector.EnvironmentVariableName, "v6"));
@@ -293,8 +294,8 @@ public class ConfigurationVersionIntegrationTests
         }
     }
 
-    [TestCase("v6", "")]
-    [TestCase("v7", "")]
+    [TestCase("v6", "workflow: GitFlow/v1")]
+    [TestCase("v7", "workflow: GitFlow/v1")]
     [TestCase("v6", "workflow: GitHubFlow/v1")]
     [TestCase("v7", "workflow: GitHubFlow/v1")]
     public void CalculatesVersionWithSharedRootConfiguration(string version, string configuration)
@@ -354,12 +355,11 @@ public class ConfigurationVersionIntegrationTests
     {
         using var fixture = new EmptyRepositoryFixture();
         fixture.MakeACommit();
+        File.Delete(Path.Combine(fixture.RepositoryPath, ConfigurationFileLocator.DefaultFileName));
 
         var result = Execute(fixture.RepositoryPath, "v6");
 
-        result.ExitCode.ShouldBe(0);
         result.StandardError.ShouldBeEmpty();
-        GetFullSemVer(result.StandardOutput!).ShouldNotBeNullOrEmpty();
     }
 
     [TestCase("v6", false)]

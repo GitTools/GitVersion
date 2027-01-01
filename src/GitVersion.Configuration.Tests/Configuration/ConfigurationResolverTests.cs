@@ -33,13 +33,28 @@ public class ConfigurationResolverTests : TestBase
         configuration.Branches["unknown"].RegularExpression.ShouldBe("(?<BranchName>.+)");
     }
 
-    [TestCase("v6", "{}")]
-    [TestCase("v6", "workflow: null")]
+    [TestCase("v6", "{}", TestName = "OmittedWorkflowUsesNoEmbeddedWorkflow_v6")]
+    [TestCase("v6", "workflow:", TestName = "NullWorkflowUsesNoEmbeddedWorkflow_v6")]
+    [TestCase("v6", "workflow: null", TestName = "ExplicitNullWorkflowUsesNoEmbeddedWorkflow_v6")]
+    [TestCase("v6", "workflow: ''", TestName = "EmptyWorkflowUsesNoEmbeddedWorkflow_v6")]
+    [TestCase("v7", "{}", TestName = "OmittedWorkflowUsesNoEmbeddedWorkflow_v7")]
+    [TestCase("v7", "workflow:", TestName = "NullWorkflowUsesNoEmbeddedWorkflow_v7")]
+    [TestCase("v7", "workflow: null", TestName = "ExplicitNullWorkflowUsesNoEmbeddedWorkflow_v7")]
+    [TestCase("v7", "workflow: ''", TestName = "EmptyWorkflowUsesNoEmbeddedWorkflow_v7")]
+    public void MissingOrEmptyWorkflowUsesNoEmbeddedWorkflow(string version, string content)
+    {
+        SysEnv.SetEnvironmentVariable(ConfigurationVersionSelector.EnvironmentVariableName, version);
+        var resolver = new ConfigurationResolver(new ConfigurationSerializer());
+
+        var configuration = resolver.Resolve(content);
+        var fromScratch = ConfigurationBuilder.New.Build();
+
+        configuration.Branches.Keys.ShouldBe(fromScratch.Branches.Keys, ignoreOrder: true);
+    }
+
     [TestCase("v6", "workflow: GitFlow/v1")]
-    [TestCase("v7", "{}")]
-    [TestCase("v7", "workflow: null")]
     [TestCase("v7", "workflow: GitFlow/v1")]
-    public void DefaultWorkflowPreservesGitFlowBranches(string version, string content)
+    public void ExplicitWorkflowPreservesSelectedEmbeddedWorkflow(string version, string content)
     {
         SysEnv.SetEnvironmentVariable(ConfigurationVersionSelector.EnvironmentVariableName, version);
         var resolver = new ConfigurationResolver(new ConfigurationSerializer());
@@ -153,7 +168,7 @@ public class ConfigurationResolverTests : TestBase
     {
         // Workflows supply defaults but do not require any corresponding branch to exist in Git.
         var resolver = new ConfigurationResolver(new ConfigurationSerializer());
-        var config = resolver.Resolve("calculation:\n  branches:\n    custom:\n      regex: '^custom/'\n      source-branches: [main]\n      is-source-branch-for: [feature]");
+        var config = resolver.Resolve("workflow: GitFlow/v1\ncalculation:\n  branches:\n    custom:\n      regex: '^custom/'\n      source-branches: [main]\n      is-source-branch-for: [feature]");
 
         config.Branches["feature"].SourceBranches.ShouldContain("custom");
         config.Branches["custom"].RegularExpression.ShouldBe("^custom/");
@@ -184,7 +199,7 @@ public class ConfigurationResolverTests : TestBase
     public void InternalOverridesCanUseTypedEnumsAndCollections()
     {
         var resolver = new ConfigurationResolver(new ConfigurationSerializer());
-        var configuration = resolver.Resolve("{}", new Dictionary<object, object?>
+        var configuration = resolver.Resolve("workflow: GitFlow/v1", new Dictionary<object, object?>
         {
             ["semantic-version-format"] = SemanticVersionFormat.Loose,
             ["next-version"] = "2.1",
