@@ -14,8 +14,10 @@ internal interface IGitCliMutator
     IReadOnlyList<GitRemoteReference> ListRemoteReferences(string workingDirectory, string remoteName, AuthenticationInfo auth);
     void SetConfig(string workingDirectory, string key, string value);
     void AddConfig(string workingDirectory, string key, string value);
+    IReadOnlySet<string> GetConfiguredBranches(string workingDirectory);
     void RemoveRemote(string workingDirectory, string remoteName);
     void UpdateReference(string workingDirectory, string name, string targetSha);
+    void UpdateReferences(string workingDirectory, IEnumerable<(string Name, string TargetSha)> references);
     void CreateSymbolicReference(string workingDirectory, string name, string targetReferenceName);
 }
 
@@ -105,11 +107,29 @@ internal sealed class GitCliMutator(ILogger<GitCliMutator> logger, IGitCliExecut
     public void AddConfig(string workingDirectory, string key, string value) =>
         ThrowOnFailure(this.executor.Execute(workingDirectory, ["config", "--add", key, value]));
 
+    /// <summary>Returns the names of all branches that have a value in the configuration of the repository.</summary>
+    public IReadOnlySet<string> GetConfiguredBranches(string workingDirectory)
+    {
+        var result = this.executor.Execute(workingDirectory, ["config", "--local", "--list", "--name-only", "-z"]);
+        ThrowOnFailure(result);
+
+        const string prefix = "branch.";
+        return result.StandardOutput.Split('\0')
+            .Where(key => key.StartsWith(prefix, StringComparison.Ordinal) && key.LastIndexOf('.') >= prefix.Length)
+            .Select(key => key[prefix.Length..key.LastIndexOf('.')])
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
     public void RemoveRemote(string workingDirectory, string remoteName) =>
         ThrowOnFailure(this.executor.Execute(workingDirectory, ["remote", "remove", remoteName]));
 
     public void UpdateReference(string workingDirectory, string name, string targetSha) =>
         ThrowOnFailure(this.executor.Execute(workingDirectory, ["update-ref", name, targetSha]));
+
+    /// <summary>Updates all references in a single transaction: either every one is updated or none.</summary>
+    public void UpdateReferences(string workingDirectory, IEnumerable<(string Name, string TargetSha)> references) =>
+        ThrowOnFailure(this.executor.Execute(workingDirectory, ["update-ref", "--stdin", "-z"],
+            string.Concat(references.Select(reference => $"update {reference.Name}\0{reference.TargetSha}\0\0"))));
 
     public void CreateSymbolicReference(string workingDirectory, string name, string targetReferenceName) =>
         ThrowOnFailure(this.executor.Execute(workingDirectory, ["symbolic-ref", name, targetReferenceName]));

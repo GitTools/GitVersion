@@ -364,6 +364,8 @@ internal class GitPreparer(
         var remoteTrackingReferences = this.repository.References
             .FromGlob(prefix + "*")
             .Where(r => !r.Name.Equals(headReferenceName));
+        // Names that differ only in case are one file on a case-insensitive file system, so they never share a batch.
+        var batch = new Dictionary<string, BranchUpdate>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var remoteTrackingReference in remoteTrackingReferences)
         {
@@ -377,31 +379,90 @@ internal class GitPreparer(
                 continue;
             }
 
-            var localRef = this.repository.References[localReferenceName];
-            if (localRef != null)
+            if (batch.ContainsKey(localReferenceName.Canonical))
             {
-                if (localRef.TargetIdentifier == remoteTrackingReference.TargetIdentifier)
-                {
-                    this.logger.LogInformation("Skipping update of '{RemoteTrackingReferenceName}' as it already matches the remote ref.", remoteTrackingReference.Name.Canonical);
-                    continue;
-                }
-                var remoteRefTipId = remoteTrackingReference.ReferenceTargetId;
-                if (remoteRefTipId != null)
-                {
-                    this.logger.LogInformation("Updating local ref '{LocalRefName}' to point at {RemoteRefTipId}.", localRef.Name.Canonical, remoteRefTipId);
-                    this.retryAction.Execute(() => this.repository.References.UpdateTarget(localRef, remoteRefTipId));
-                }
+                ApplyBranchUpdates(batch);
+            }
+
+            var localRef = this.repository.References[localReferenceName];
+            var update = GetBranchUpdate(branchName, localRef, remoteTrackingReference);
+            if (update == null)
+            {
                 continue;
             }
 
-            this.logger.LogInformation("Creating local branch from remote tracking '{RemoteTrackingReferenceName}'.", remoteTrackingReference.Name.Canonical);
-            this.repository.References.Add(localReferenceName.Canonical, remoteTrackingReference.TargetIdentifier, true);
-
-            var branch = this.repository.Branches[branchName];
-            if (branch != null)
+            // Writing through a symbolic reference moves another branch, which a later iteration has to see.
+            // A name such as 'refs/tags/x' is used as the whole reference, which is not always a local branch.
+            var needsOwnUpdate = remoteTrackingReference.ReferenceTargetId == null
+                || localRef is { ReferenceTargetId: null }
+                || localReferenceName.Canonical != ReferenceName.LocalBranchPrefix + branchName;
+            if (needsOwnUpdate)
             {
-                this.repository.Branches.UpdateTrackedBranch(branch, remoteTrackingReferenceName);
+                ApplyBranchUpdates(batch);
             }
+
+            batch.Add(localReferenceName.Canonical, update);
+            if (needsOwnUpdate || this.repository is not IBranchBatchUpdater)
+            {
+                ApplyBranchUpdates(batch);
+            }
+        }
+
+        ApplyBranchUpdates(batch);
+    }
+
+    private BranchUpdate? GetBranchUpdate(string branchName, IReference? localRef, IReference remoteTrackingReference)
+    {
+        if (localRef == null)
+        {
+            this.logger.LogInformation("Creating local branch from remote tracking '{RemoteTrackingReferenceName}'.", remoteTrackingReference.Name.Canonical);
+            return new(branchName, remoteTrackingReference, IsNew: true);
+        }
+
+        if (localRef.TargetIdentifier == remoteTrackingReference.TargetIdentifier)
+        {
+            this.logger.LogInformation("Skipping update of '{RemoteTrackingReferenceName}' as it already matches the remote ref.", remoteTrackingReference.Name.Canonical);
+            return null;
+        }
+
+        var remoteRefTipId = remoteTrackingReference.ReferenceTargetId;
+        if (remoteRefTipId == null)
+        {
+            return null;
+        }
+
+        this.logger.LogInformation("Updating local ref '{LocalRefName}' to point at {RemoteRefTipId}.", localRef.Name.Canonical, remoteRefTipId);
+        return new(branchName, remoteTrackingReference, IsNew: false);
+    }
+
+    private void ApplyBranchUpdates(Dictionary<string, BranchUpdate> batch)
+    {
+        if (batch.Count < 2 || this.repository is not IBranchBatchUpdater batchUpdater || !batchUpdater.TryUpdateBranches(batch.Values))
+        {
+            // One by one, the branches before a failing one are still updated and its error is the one reported.
+            foreach (var update in batch.Values)
+            {
+                UpdateLocalBranch(update);
+            }
+        }
+        batch.Clear();
+    }
+
+    private void UpdateLocalBranch(BranchUpdate update)
+    {
+        var references = this.repository.References;
+        if (!update.IsNew)
+        {
+            this.retryAction.Execute(() => references.UpdateTarget(references[ReferenceName.FromBranchName(update.BranchName)]!, update.Source.ReferenceTargetId!));
+            return;
+        }
+
+        references.Add(ReferenceName.FromBranchName(update.BranchName).Canonical, update.Source.TargetIdentifier, true);
+
+        var branch = this.repository.Branches[update.BranchName];
+        if (branch != null)
+        {
+            this.repository.Branches.UpdateTrackedBranch(branch, update.Source.Name.Canonical);
         }
     }
 

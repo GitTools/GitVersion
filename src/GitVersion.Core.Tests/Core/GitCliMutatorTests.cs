@@ -230,7 +230,7 @@ public class GitCliMutatorTests : TestBase
 
     private sealed class StubGitCliExecutor(Func<string?, IReadOnlyList<string>, GitCliResult> execute) : IGitCliExecutor
     {
-        GitCliResult IGitCliExecutor.Execute(string? workingDirectory, IReadOnlyList<string> arguments) => execute(workingDirectory, arguments);
+        GitCliResult IGitCliExecutor.Execute(string? workingDirectory, IReadOnlyList<string> arguments, string? standardInput) => execute(workingDirectory, arguments);
     }
 
     [Test]
